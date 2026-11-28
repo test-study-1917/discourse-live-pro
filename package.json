@@ -1,0 +1,9 @@
+{
+  "private": true,
+  "scripts": {
+    "live-pro:bots": "node scripts/live-pro-fake-participants.mjs"
+  },
+  "dependencies": {
+    "discourse": "workspace:@discourse/types@*"
+  }
+}
