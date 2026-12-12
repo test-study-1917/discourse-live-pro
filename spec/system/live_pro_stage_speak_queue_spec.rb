@@ -21,8 +21,6 @@ describe "Live stage speak queue" do
   let(:toasts) { PageObjects::Components::Toasts.new }
 
   before do
-    moderator.activate
-    listener.activate
     SiteSetting.live_pro_enabled = true
     SiteSetting.live_pro_mesh_privacy_warning_enabled = false
     SiteSetting.live_pro_allowed_groups =
@@ -91,7 +89,7 @@ describe "Live stage speak queue" do
     end
   end
 
-  it "enforces a cooldown after a moderator dismisses a request and allows re-raising once cleared" do
+  it "clears lowered requests and enforces a cooldown only after moderator dismissal" do
     using_session(:alice) { join_room(moderator) }
 
     using_session(:bob) do
@@ -103,8 +101,27 @@ describe "Live stage speak queue" do
 
     using_session(:alice) do
       expect(page).to have_css(".live-pro-speak-queue-trigger__count", text: "1", wait: 10)
+    end
+
+    using_session(:bob) do
+      find(".live-pro-call-controls__raise-hand.--active").click
+      expect(page).to have_css(".live-pro-call-controls__raise-hand:not(.--active)")
+    end
+
+    using_session(:alice) do
+      expect(page).to have_no_css(".live-pro-speak-queue-trigger__count", wait: 10)
 
       open_speak_queue
+      within(speak_queue_menu) { expect(page).to have_css(".live-pro-speak-queue__empty") }
+    end
+    using_session(:bob) do
+      find(".live-pro-call-controls__raise-hand").click
+      expect(page).to have_css(".live-pro-call-controls__raise-hand.--active")
+    end
+
+    using_session(:alice) do
+      expect(page).to have_css(".live-pro-speak-queue-trigger__count", text: "1", wait: 10)
+
       within(speak_queue_menu) do
         find(".live-pro-speak-queue__dismiss").click
         expect(page).to have_css(".live-pro-speak-queue__empty")
@@ -132,33 +149,6 @@ describe "Live stage speak queue" do
     end
   end
 
-  it "clears the moderator's queue when the listener lowers their own hand" do
-    using_session(:alice) { join_room(moderator) }
-
-    using_session(:bob) do
-      join_room(listener)
-
-      find(".live-pro-call-controls__raise-hand").click
-      expect(page).to have_css(".live-pro-call-controls__raise-hand.--active")
-    end
-
-    using_session(:alice) do
-      expect(page).to have_css(".live-pro-speak-queue-trigger__count", text: "1", wait: 10)
-    end
-
-    using_session(:bob) do
-      find(".live-pro-call-controls__raise-hand.--active").click
-      expect(page).to have_css(".live-pro-call-controls__raise-hand:not(.--active)")
-    end
-
-    using_session(:alice) do
-      expect(page).to have_no_css(".live-pro-speak-queue-trigger__count", wait: 10)
-
-      open_speak_queue
-      within(speak_queue_menu) { expect(page).to have_css(".live-pro-speak-queue__empty") }
-    end
-  end
-
   it "lets a moderator invite a listener to the stage, mute them for everyone, and lets the speaker step down" do
     using_session(:alice) { join_room(moderator) }
 
@@ -180,6 +170,9 @@ describe "Live stage speak queue" do
       expect(toasts).to have_success(I18n.t("js.live_pro.stage.promoted_to_speaker"))
       expect(page).to have_no_css(".live-pro-room-page__stage-invite")
       expect(page).to have_css(".live-pro-call-controls__step-down")
+      expect(page.evaluate_script("window.__liveProFakeMicrophoneRequests")).to eq(0)
+      click_button(I18n.t("js.live_pro.room.mic_off"))
+      expect(page).to have_button(I18n.t("js.live_pro.room.mic_on"))
     end
 
     using_session(:alice) do

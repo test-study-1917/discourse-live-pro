@@ -59,6 +59,12 @@ en:
         title: "Live Pro rooms"
         create: "Create room"
         empty: "No live rooms yet."
+      command_center:
+        group: "Live Pro rooms"
+        room_subtitle: "Live room"
+        stage_subtitle: "Stage room"
+        connected: "Connected"
+        create_room: "Create live room"
       reactions:
         title: "Send a reaction"
         rate_limited: "You're sending reactions too quickly. Try again in a moment."
@@ -84,6 +90,7 @@ en:
         mic_off: "Unmute microphone"
         noise_suppression_active: "Noise suppression active"
         connection_error: "We couldn't connect to the call."
+        mic_publish_failed: "We couldn’t share your microphone with the room. Try unmuting again."
         mic_unavailable: "We couldn't access your microphone. Check that it is connected and not in use by another app, then try again."
         deafen_on: "Deafen"
         deafen_off: "Undeafen"
@@ -243,10 +250,15 @@ en:
         subtitles: "Show live subtitles"
         subtitles_hint: "Generates captions for what others say, on your device — nothing is sent anywhere. Requires a GPU-capable browser and downloads the subtitles model once."
         subtitles_model: "Subtitles model"
-        subtitles_model_hint: "Best quality is the most accurate. Smaller downloads about half as much, but makes more mistakes in noisy rooms and in some languages."
+        subtitles_model_hint: "Downloaded once and kept locally in your browser. Choose a model that covers the languages spoken in your calls."
         subtitles_models:
-          ultra: "Best quality (~410 MB)"
-          redux: "Smaller (~210 MB)"
+          ultra: "Parakeet Ultra (~410 MB)"
+          redux: "Parakeet Redux (~210 MB)"
+          cohere_2: "Cohere Transcribe 2 (~1.3 GB)"
+          cohere_2_nano: "Cohere Transcribe 2 Nano (~280 MB)"
+        subtitles_model_languages:
+          parakeet: "Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish, Ukrainian"
+          cohere: "Arabic, Chinese, Dutch, English, French, German, Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish, Vietnamese"
         subtitles_failed: "Subtitles couldn't be started, so they were turned off."
         test_output: "Test"
         choose_output: "Choose output device"
@@ -468,7 +480,7 @@ en:
           remove: "Remove"
           creator: "Creator"
       call:
-        button: "Call with Live Pro"
+        call_user: "Call %{username} with Live Pro"
         calling: "Calling %{username}…"
         incoming_title: "Incoming Live Pro call"
         incoming_state: "is calling you…"
@@ -619,3 +631,8 @@ en:
       types:
         reviewable_live_pro_user:
           title: "Flagged live room participant"
+    keyboard_shortcuts_help:
+      live_pro:
+        title: "Live Pro"
+        toggle_mute: "Mute or unmute microphone"
+        toggle_camera: "Turn camera on or off"

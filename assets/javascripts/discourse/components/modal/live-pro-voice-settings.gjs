@@ -1,14 +1,16 @@
 import Component from "@glimmer/component";
 import { tracked } from "@glimmer/tracking";
-import { hash } from "@ember/helper";
-import { on } from "@ember/modifier";
 import { action } from "@ember/object";
 import { service } from "@ember/service";
 import { trustHTML } from "@ember/template";
+import DMenu from "discourse/float-kit/components/d-menu";
 import ComboBox from "discourse/select-kit/components/combo-box";
 import DButton from "discourse/ui-kit/d-button";
+import DDropdownMenu from "discourse/ui-kit/d-dropdown-menu";
 import DModal from "discourse/ui-kit/d-modal";
 import DToggleSwitch from "discourse/ui-kit/d-toggle-switch";
+import dConcatClass from "discourse/ui-kit/helpers/d-concat-class";
+import dIcon from "discourse/ui-kit/helpers/d-icon";
 import { i18n } from "discourse-i18n";
 import { NOISE_SUPPRESSION_MODES } from "../../lib/live-pro/audio-processing.js";
 import { rmsToPercent, sampleRms } from "../../lib/live-pro/input-gate.js";
@@ -24,7 +26,11 @@ import {
   engineForMode,
   noiseSuppressionModeLabel,
 } from "../../lib/live-pro/ns-engines.js";
-import { STT_MODELS, sttModelLabel } from "../../lib/live-pro/stt-models.js";
+import {
+  STT_MODELS,
+  sttModelLabel,
+  sttModelLanguages,
+} from "../../lib/live-pro/stt-models.js";
 
 const METER_INTERVAL_MS = 50;
 
@@ -97,7 +103,13 @@ export default class LiveVoiceSettingsModal extends Component {
     return Object.keys(STT_MODELS).map((model) => ({
       id: model,
       name: sttModelLabel(model),
+      languages: sttModelLanguages(model),
+      selected: model === this.liveProWebrtc.sttModel,
     }));
+  }
+
+  get sttModelName() {
+    return sttModelLabel(this.liveProWebrtc.sttModel);
   }
 
   get qualityOptions() {
@@ -140,6 +152,7 @@ export default class LiveVoiceSettingsModal extends Component {
       if (!this.isDestroying) {
         this.micError = true;
         this.level = 0;
+        await this.refreshDevices();
       }
       return;
     }
@@ -236,6 +249,12 @@ export default class LiveVoiceSettingsModal extends Component {
   @action
   toggleSubtitles() {
     this.liveProWebrtc.toggleSubtitles();
+  }
+
+  @action
+  async chooseSttModel(model, closeMenu) {
+    await closeMenu({ focusTrigger: true });
+    this.liveProWebrtc.setSttModel(model);
   }
 
   @action
@@ -466,13 +485,43 @@ export default class LiveVoiceSettingsModal extends Component {
               <label class="live-pro-voice-settings__label">
                 {{i18n "live_pro.voice_settings.subtitles_model"}}
               </label>
-              <ComboBox
-                class="live-pro-voice-settings__subtitles-model-select"
-                @content={{this.sttModelOptions}}
-                @onChange={{this.liveProWebrtc.setSttModel}}
-                @options={{hash none=false}}
-                @value={{this.liveProWebrtc.sttModel}}
-              />
+              <DMenu
+                @identifier="live-pro-stt-model"
+                @matchTriggerWidth={{true}}
+                @placement="bottom-start"
+                @triggerClass="btn-default live-pro-voice-settings__subtitles-model-select"
+              >
+                <:trigger>
+                  <span class="live-pro-voice-settings__subtitles-model-name">
+                    {{this.sttModelName}}
+                  </span>
+                  {{dIcon "angle-down"}}
+                </:trigger>
+                <:content as |menu|>
+                  <DDropdownMenu as |dropdown|>
+                    {{#each this.sttModelOptions as |model|}}
+                      <dropdown.item>
+                        <DButton
+                          aria-current={{if model.selected "true"}}
+                          class={{dConcatClass
+                            "live-pro-stt-model-option --with-description"
+                            (if model.selected "--selected")
+                          }}
+                          data-model={{model.id}}
+                          @action={{fn this.chooseSttModel model.id menu.close}}
+                        >
+                          <span class="live-pro-stt-model-option__name">
+                            {{model.name}}
+                          </span>
+                          <span class="live-pro-stt-model-option__languages">
+                            {{model.languages}}
+                          </span>
+                        </DButton>
+                      </dropdown.item>
+                    {{/each}}
+                  </DDropdownMenu>
+                </:content>
+              </DMenu>
               <p class="live-pro-voice-settings__hint">
                 {{i18n "live_pro.voice_settings.subtitles_model_hint"}}
               </p>

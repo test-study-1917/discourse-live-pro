@@ -22,7 +22,7 @@ export function reportMicAcquisitionFailure(error, { modal, toasts }) {
     showMicPermissionHelp(modal);
   } else {
     toasts.error({
-      duration: 8000,
+      duration: "extra-long",
       data: { message: i18n("live_pro.room.mic_unavailable") },
     });
   }

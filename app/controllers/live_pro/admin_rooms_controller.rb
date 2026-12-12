@@ -35,6 +35,10 @@ module LivePro
           LivePro::DirectoryBroadcaster.broadcast(action: :updated, room: room)
         end
         LivePro::ParticipantEvictor.evict_unauthorized!(room)
+        if room.saved_change_to_public? ||
+             (room.saved_change_to_name? && room.public? && !room.ephemeral?)
+          LivePro::UserStatusManager.refresh_room_statuses(room)
+        end
         render_serialized room, AdminRoomSerializer, root: :room
       else
         render_json_error room

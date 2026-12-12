@@ -11,6 +11,10 @@ module LivePro
     SIGNAL_REQUESTS_PER_USER = 30 # per 10 seconds
     SIGNAL_EVENTS_PER_USER_PER_MINUTE = 5_000
     SIGNAL_EVENTS_PER_ROOM_PER_MINUTE = 100_000
+    # Bounds what one member keeps in Redis to this budget times the signal
+    # backlog age. A many-address client joining a full mesh room stays well
+    # under it.
+    SIGNAL_BYTES_PER_USER_PER_MINUTE = 4.megabytes
 
     # Generous enough for a burst of applause, low enough that one user can't
     # flood every participant's MessageBus.
@@ -116,13 +120,14 @@ module LivePro
     def update
       guardian.ensure_can_manage_live_pro_room!(@room)
 
-      name_changed = room_params[:name].present? && room_params[:name] != @room.name
-
       if @room.update(room_params)
         LivePro::StageRoles.sync_room_type_change!(@room) if @room.saved_change_to_room_type?
         LivePro::DirectoryBroadcaster.broadcast(action: :updated, room: @room)
-        refresh_participant_statuses(@room) if name_changed
         LivePro::ParticipantEvictor.evict_unauthorized!(@room)
+        if @room.saved_change_to_public? ||
+             (@room.saved_change_to_name? && @room.public? && !@room.ephemeral?)
+          LivePro::UserStatusManager.refresh_room_statuses(@room)
+        end
         render_serialized @room, LivePro::RoomSerializer, root: :room
       else
         render_json_error @room
@@ -167,6 +172,7 @@ module LivePro
         payload = {
           transport: transport,
           participant_session_id: params[:participant_session_id],
+          signal_message_bus_last_id: MessageBus.last_id(LivePro.room_signal_channel(@room.id)),
           ice: LivePro::IceConfig.payload(current_user),
           room:
             LivePro::RoomSerializer.new(
@@ -243,6 +249,9 @@ module LivePro
           end
         )
 
+      # Read before the session exists: peers can only signal a member who has
+      # one, so the client replays from here without missing the first offer.
+      signal_message_bus_last_id = MessageBus.last_id(LivePro.room_signal_channel(@room.id))
       participant_session_id =
         LivePro::ParticipantTracker.create_participant_session!(@room.id, current_user.id)
 
@@ -298,6 +307,7 @@ module LivePro
       payload = {
         transport: transport,
         participant_session_id: participant_session_id,
+        signal_message_bus_last_id: signal_message_bus_last_id,
         ice: LivePro::IceConfig.payload(current_user),
         room:
           LivePro::RoomSerializer.new(
@@ -808,6 +818,12 @@ module LivePro
         period: 1.minute,
         weight: total_events,
       )
+      LivePro::ControlPlaneLimiter.perform!(
+        "signal-bytes:user:#{current_user.id}",
+        limit: SIGNAL_BYTES_PER_USER_PER_MINUTE,
+        period: 1.minute,
+        weight: messages.sum { |message| message[:events].to_json.bytesize },
+      )
 
       relay = LivePro::SignalRelay.new(@room)
       messages.each do |message|
@@ -934,17 +950,6 @@ module LivePro
                 custom_message: "live_pro.errors.chat_requires_presence",
               )
       end
-    end
-
-    def refresh_participant_statuses(room)
-      LivePro::ParticipantTracker
-        .user_ids(room.id)
-        .each do |uid|
-          user = User.find_by(id: uid)
-          next unless user
-          next unless LivePro::UserStatusManager.live_pro_status_active?(user)
-          LivePro::UserStatusManager.set_live_pro_status(user, room)
-        end
     end
 
     def video_publisher_count(room, exclude_user_id: nil)

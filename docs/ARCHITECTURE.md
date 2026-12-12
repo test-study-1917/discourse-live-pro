@@ -12,7 +12,7 @@ Live Pro 为 Discourse 增加了轻量级 WebRTC 实时房间功能，无需通�
   - `LivePro::RoomBroadcaster`：向 `/live-pro/rooms/:id` MessageBus 频道发送参与者快照，使 Ember 客户端能够实时更新侧边栏。
   - `LivePro::DirectoryBroadcaster`：通过向 `/live-pro/rooms/index` 广播房间 CRUD 事件，保持各客户端侧边栏列表同步。会跳过临时房间，临时房间绝不会出现在房间目录中。
   - `LivePro::EphemeralRoomManager`：创建临时房间的唯一入口，并负责基于 TTL 的过期清理（由定时任务驱动）。接口约定见 [ephemeral-rooms.md](./ephemeral-rooms.md)。
-  - `LivePro::SignalRelay`：通过 MessageBus 在对等端之间转发原始 WebRTC SDP/ICE 负载，而不触及媒体数据（仅限 Mesh 房间）。
+  - `LivePro::SignalRelay`：通过 MessageBus 在对等端之间转发原始 WebRTC SDP/ICE 负载，而不触及媒体数据（仅限 Mesh 房间）。客户端按加入响应中的游标订阅 `/live-pro/rooms/:id/signal`。该频道在最后一条信令发出两分钟后清空积压，不影响参与者频道。
   - `LivePro::Livekit`：签发短期、最小权限的 LiveKit 访问令牌（HS256 JWT），并根据 `live_pro_livekit_room_policy` 判断房间是否符合使用 SFU 的条件。`LivePro::Livekit::RoomServiceClient` 通过 Twirp-JSON 尽力将踢人、角色变更和删除房间等操作同步至 LiveKit 服务器。
 - **控制器（Controllers）**
   - `RoomsController` 提供房间 CRUD、加入/离开、参与者状态及信令接口。
@@ -29,7 +29,7 @@ Live Pro 为 Discourse 增加了轻量级 WebRTC 实时房间功能，无需通�
 - **侧边栏集成**
   - `live-pro-sidebar` 初始化器注册一个侧边栏区块，为每个房间生成自定义链接。每个链接会将其标签替换为内联头像缩略图（及人数计数），从而在不修改核心侧边栏组件的情况下直观展示当前在线参与者。
 - **房间界面**
-  - `live-pro-room` 路由/控制器拉取完整房间元数据、渲染参与者列表，并驱动 WebRTC 服务加入或离开房间。`voice-canvas.gjs` 在通话激活期间挂载本地和远端音频流的 `<audio>` 播放节点。
+  - `live-pro-room` 路由/控制器拉取完整房间元数据、渲染参与者列表，并驱动 WebRTC 服务加入或离开房间。`voice-canvas.gjs` 在通话激活期间仅为远端语音及活跃的屏幕共享音频挂载 `<audio>` 播放节点。
   - 演示布局会自动聚焦展示首个屏幕共享或开启中的摄像头画面。观看者可在参与者的视频宫格菜单中在本地覆盖这一选择；通过标准控制栏切换布局则会恢复自动选择逻辑。
 
 ## 消息流转

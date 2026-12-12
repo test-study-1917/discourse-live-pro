@@ -20,7 +20,7 @@ RSpec.describe "Joining Live muted", allow_network: ["*.local"] do
   def join_muted(user)
     sign_in(user)
     install_live_pro_fake_media(microphone_gain: 0.2)
-    page.driver.with_playwright_page { |browser_page| browser_page.add_init_script(script: <<~JS) }
+    page.driver.with_browser_page { |browser_page| browser_page.add_init_script(script: <<~JS) }
         window.liveProTestPeers = [];
         window.RTCPeerConnection = new Proxy(window.RTCPeerConnection, {
           construct(target, args) {

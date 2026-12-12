@@ -36,6 +36,11 @@ RSpec.describe "Live and Live Pro in the same browser" do
         })()
       JS
 
+    within(".live-pro-call-widget") do
+      expect(page).to have_css('[aria-keyshortcuts="Ctrl+Alt+D" i]')
+    end
+    find("body").send_keys([:control, :alt, "d"])
+    within(".live-pro-call-widget") { expect(page).to have_button(I18n.t("js.live_pro.room.mic_on")) }
     find(".live-pro-call-widget__leave").click
 
     expect(page).to have_no_css(".live-pro-call-widget")

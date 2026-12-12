@@ -19,7 +19,7 @@ Live Pro 是独立的语音和视频房间插件，可以和 Discourse 内置的
 - **直接呼叫** — 拥有权限的用户可以从他人的用户卡片或个人主页发起语音呼叫。
 - **主题化提示音** — 呼叫、连接/断开、用户加入/离开以及静音/拒听切换等合成提示音，会跟随每位收听者现有的**聊天通知（Chat notifications）**音效设置；若设置为**无（None）**、缺失或为旧版选项，则回退使用**经典简洁（Classic and clean）**。
 - **降噪** — 可选基于 WebAssembly 的 DTLN 等背景噪声过滤引擎。参见[降噪](#降噪)。
-- **实时字幕** — 可选的收听端实时字幕，由基于 WebGPU 在本地运行的 NVIDIA Parakeet 语音识别驱动。参见[实时字幕](#实时字幕)。
+- **实时字幕** — 可选的收听端实时字幕，由基于 WebGPU 在本地运行的 Cohere 或 Parakeet 语音识别驱动。参见[实时字幕](#实时字幕)。
 - **舞台模式** — 音频舞台房间，版主和发言人位于舞台上，最多支持 200 名听众加入观众席。听众可以举手排队申请上台；版主可以批准申请（仅限本次会话的发言人）、邀请听众发言、暂停申请、拒绝并设置冷却时间，或对所有听众静音指定发言人；发言人也可随时退回观众席。参见[舞台房间](docs/stage-rooms.md)。
 - **视频与屏幕共享** — 可选功能，默认关闭。每个房间在 `/live-pro/r/<slug>` 都有独立完整页面并展示网格画面；开关摄像头或屏幕共享无需重新协商，且发送端仅向实际停留在视频页面的对端编码传输。各个房间可单独关闭此功能。参见[视频](#视频)。
 - **带背景模糊的视频设置** — 每个房间的视频设置弹窗都包含实时预览、摄像头设备选择，以及基于 MediaPipe 的背景模糊和可调节强度滑块。参见[背景模糊](#背景模糊)。
@@ -118,15 +118,11 @@ Microphone → AudioContext → AudioWorkletNode (engine) → MediaStreamDestina
 
 ## 实时字幕
 
-可选的观看端本地字幕功能：启用字幕的用户会使用 [parakeet.js](https://github.com/ysdede/parakeet.js) 在本地转录已经接收到的远端音频，底层运行 Moondream 的 Parakeet Ultra 或 Redux 模型（基于支持 25 种语言的 NVIDIA Parakeet TDT 0.6b v3 微调）—— 音频数据绝不会离开浏览器，且无论使用哪种传输方式，都无需其他参与者做任何配合或开启任何设置。
+启用字幕后，浏览器用 WebGPU 在本地转录收到的远端语音，不会将音频传给转写服务。站点通过 `live_pro_subtitles_enabled` 开启该功能，Mesh 和 LiveKit 均可使用。
 
-```
-remote stream → Silero VAD (per participant) → utterance PCM → Worker (Parakeet, WebGPU) → caption overlay
-```
+每路麦克风流由 Silero VAD 检测发言边界，统一交给 Web Worker 转录。持续发言时，临时字幕约每 1.5 秒更新一次，发言结束后显示最终文本。
 
-每路远端麦克风流都会经过一个 [Silero VAD](https://github.com/ricky0123/vad) 来识别话语边界；当发言人持续说话时，系统大约每 1.5 秒对当前已说出的片段重新转录一次，作为临时字幕行就地刷新，并在发言结束时完成最终定稿。话语片段由 Web Worker 中的单个共享模型负责转录（WebGPU 上的量化编码器 + 单线程 WASM 上的 int8 解码器 —— 多线程 WASM 需要配置 COOP/COEP 响应头）。该功能需要浏览器支持 WebGPU，并受 `live_pro_subtitles_enabled` 站点设置控制。
-
-每位用户可在语音设置中自行选择模型（与降噪模式一样按浏览器保存；模型注册表位于 `lib/live-pro/stt-models.js`）：**最佳质量（Best quality）**（Parakeet Ultra，4-bit 编码器，约 410 MB，默认选项）或 **较小体积（Smaller）**（Parakeet Redux，以 2-bit 存储的三值编码器，约 210 MB，在嘈杂环境和部分语言下准确度略低）。切换模型时会使用新模型重新加载 Worker，且 Worker 在本地存储中仅保留当前所选模型。
+在语音设置中选择模型，浏览器会记住选择。**中文通话请选 Cohere Transcribe 2 Nano**（默认，约 280 MB）或 Cohere Transcribe 2（约 1.3 GB），两者都支持 14 种语言。Parakeet Ultra（约 410 MB）与 Redux（约 210 MB）支持 25 种欧洲语言。切换模型后，浏览器仅保留当前模型。
 
 运行时资源包（Worker、VAD、onnxruntime，约 30 MB）固定版本并打包在 `discourse_voice_assets` gem 中（由 `public/javascripts/<gem version>/stt/` 提供服务，通过 gem 的 `scripts/build-stt-assets.sh` 构建）。模型权重**不会**随代码库提交：它们会在首次使用时从 Discourse 的 HuggingFace 仓库（[Discourse/Discourse-STT](https://huggingface.co/Discourse/Discourse-STT)，已锁定特定 commit；保存在持久化的 Cache API 存储中）下载，或者从通过 `live_pro_stt_model_base_url` 配置的自建镜像站下载 —— 需要镜像的文件清单及配置方式请参阅 [docs/subtitles-model-mirror.md](docs/subtitles-model-mirror.md)。
 

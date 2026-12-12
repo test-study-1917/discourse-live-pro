@@ -19,7 +19,7 @@ module LivePro
       return false unless LivePro::ParticipantTracker.participant_session?(room.id, recipient_id)
 
       MessageBus.publish(
-        LivePro.room_channel(room.id),
+        LivePro.room_signal_channel(room.id),
         {
           type: "signal",
           room_id: room.id,
@@ -28,6 +28,7 @@ module LivePro
           events: events,
         },
         user_ids: Array(recipient_id),
+        max_backlog_age: LivePro::SIGNAL_BACKLOG_AGE,
       )
       true
     end

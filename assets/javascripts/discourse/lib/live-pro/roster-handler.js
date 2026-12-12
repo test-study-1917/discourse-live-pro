@@ -242,7 +242,7 @@ export default class RosterHandler {
 
     if (isSelf && !payload.raised && payload.reason === "dismissed") {
       this.#toasts.default({
-        duration: 5000,
+        duration: "long",
         data: { message: i18n("live_pro.stage.request_dismissed") },
       });
       return;
@@ -258,7 +258,7 @@ export default class RosterHandler {
           playHandRaisedSound(this.#getChatSound());
         }
         this.#toasts.default({
-          duration: 5000,
+          duration: "long",
           data: {
             message: i18n("live_pro.stage.hand_raised_toast", {
               username: participant.username,
@@ -283,7 +283,7 @@ export default class RosterHandler {
         return;
       }
       this.#toasts.default({
-        duration: 15000,
+        duration: "extra-long",
         data: {
           message: i18n("live_pro.stage.invited_to_speak_toast", {
             username: payload.inviter_username || "",
@@ -307,7 +307,7 @@ export default class RosterHandler {
 
     if (isSelf && !payload.invited && payload.reason === "withdrawn") {
       this.#toasts.default({
-        duration: 5000,
+        duration: "long",
         data: { message: i18n("live_pro.stage.invitation_withdrawn") },
       });
       return;
@@ -325,7 +325,7 @@ export default class RosterHandler {
       );
       if (participant) {
         this.#toasts.default({
-          duration: 5000,
+          duration: "long",
           data: {
             message: i18n("live_pro.stage.invitation_declined_toast", {
               username: participant.username,
@@ -481,7 +481,7 @@ export default class RosterHandler {
     }
 
     this.#toasts[toastType]({
-      duration: 5000,
+      duration: "long",
       data: { message: toastMessage },
     });
 

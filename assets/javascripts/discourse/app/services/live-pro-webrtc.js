@@ -60,6 +60,7 @@ import RemoteStreamRegistry from "../../lib/live-pro/remote-stream-registry.js";
 import { activeRingingEntries } from "../../lib/live-pro/ringing.js";
 import RoomMessageQueue from "../../lib/live-pro/room-message-queue.js";
 import RosterHandler from "../../lib/live-pro/roster-handler.js";
+import { iceUfrag } from "../../lib/live-pro/sdp-utils.js";
 import SignalingManager from "../../lib/live-pro/signaling.js";
 import {
   playConnectedSound,
@@ -71,6 +72,7 @@ import {
   schedulePlaybackResume,
   startWaitingSound,
   stopCallSounds,
+  unlockAudio,
 } from "../../lib/live-pro/sound-effects.js";
 import {
   participantCanSpeak,
@@ -91,6 +93,105 @@ function offerSenderIds(signalPayloads) {
       )
       .map((payload) => Number(payload.sender_id))
   );
+}
+
+// Multiple offers from the same sender queued while mic acquisition blocked join
+// mean the earlier offer(s) are dead (e.g. initial offer + ICE restart); only
+// the final offer and candidates belonging to its ufrag should be replayed.
+function coalesceQueuedSignals(signalPayloads) {
+  if (!signalPayloads.length) {
+    return signalPayloads;
+  }
+
+  const entriesBySender = new Map();
+
+  signalPayloads.forEach((payload, payloadIndex) => {
+    const senderId = Number(payload.sender_id);
+    if (!Number.isFinite(senderId) || senderId <= 0) {
+      return;
+    }
+
+    const events = Array.isArray(payload.events)
+      ? payload.events
+      : payload.data
+        ? [payload.data]
+        : [];
+    let list = entriesBySender.get(senderId);
+    if (!list) {
+      list = [];
+      entriesBySender.set(senderId, list);
+    }
+
+    events.forEach((event, eventIndex) => {
+      list.push({ payloadIndex, eventIndex, event });
+    });
+  });
+
+  const droppedByPayload = new Map();
+
+  for (const entries of entriesBySender.values()) {
+    const offerIndices = [];
+    for (let i = 0; i < entries.length; i++) {
+      if (entries[i].event?.type === "offer") {
+        offerIndices.push(i);
+      }
+    }
+
+    if (offerIndices.length <= 1) {
+      continue;
+    }
+
+    const lastOfferIdx = offerIndices.at(-1);
+    const lastUfrag = iceUfrag(entries[lastOfferIdx].event.sdp);
+
+    for (let i = 0; i < lastOfferIdx; i++) {
+      const { payloadIndex, eventIndex, event } = entries[i];
+      const keep =
+        event?.type !== "offer" &&
+        (event?.type !== "candidate" ||
+          Boolean(
+            lastUfrag && event.candidate?.usernameFragment === lastUfrag
+          ));
+
+      if (!keep) {
+        let dropped = droppedByPayload.get(payloadIndex);
+        if (!dropped) {
+          dropped = new Set();
+          droppedByPayload.set(payloadIndex, dropped);
+        }
+        dropped.add(eventIndex);
+      }
+    }
+  }
+
+  if (droppedByPayload.size === 0) {
+    return signalPayloads;
+  }
+
+  const result = [];
+  signalPayloads.forEach((payload, payloadIndex) => {
+    const dropped = droppedByPayload.get(payloadIndex);
+    if (!dropped) {
+      result.push(payload);
+      return;
+    }
+
+    const events = Array.isArray(payload.events)
+      ? payload.events
+      : payload.data
+        ? [payload.data]
+        : [];
+    const remaining = events.filter((_, idx) => !dropped.has(idx));
+    if (remaining.length === 0) {
+      return;
+    }
+
+    const copy = { ...payload, events: remaining };
+    delete copy.data;
+    result.push(copy);
+  });
+
+  return result;
 }
 
 export default class LiveWebrtcService extends Service {
@@ -122,6 +223,7 @@ export default class LiveWebrtcService extends Service {
   @tracked cameraQuality = preferredCameraQuality();
   @tracked screenQuality = preferredScreenQuality();
   @tracked screenContent = preferredScreenContent();
+  @tracked cameraPermissionGranted = false;
 
   #connectingRoomIds = new Set();
   #activeRoomIds = new Set();
@@ -148,8 +250,13 @@ export default class LiveWebrtcService extends Service {
   #roomHandlerCallbacks = new Map();
   #deferredTeardownTimers = new Map();
   #pendingPlaybackElements = new WeakSet();
+  #boundAudioTrackIds = new WeakMap();
+  #boundVideoTrackIds = new WeakMap();
   #cameraRestorePromise = null;
   #queuedCameraRestoreRoomId = null;
+  #cameraPermissionStatus = null;
+  #cameraPermissionChangeHandler = null;
+  #cameraPermissionSyncPromise = null;
 
   #signaling;
   #peerManager;
@@ -228,8 +335,8 @@ export default class LiveWebrtcService extends Service {
       flushQueuedSignals: (roomId, uid) =>
         this.#signaling.flushQueued(roomId, uid),
       canPublishMedia: (roomId) => this.#canPublishMediaIn(roomId),
-      onTrack: (roomId, uid, track, streams) =>
-        this.#registerRemoteTrack(roomId, uid, track, streams),
+      onTrack: (roomId, uid, track, streams, receiver) =>
+        this.#registerRemoteTrack(roomId, uid, track, streams, receiver),
       clearSignalQueue: (roomId, uid) =>
         this.#signaling.clearForPeer(roomId, uid),
       onPeerDestroyed: (roomId, uid) => {
@@ -267,7 +374,7 @@ export default class LiveWebrtcService extends Service {
       onStreamChanged: () => this.#syncLocalStreamState(),
       onSuppressionFailed: () => {
         this.toasts.error({
-          duration: 5000,
+          duration: "long",
           data: {
             message: i18n("live_pro.voice_settings.noise_suppression_failed"),
           },
@@ -285,8 +392,8 @@ export default class LiveWebrtcService extends Service {
         this.remoteStreamsRevision++;
         this.#localRecording.sync();
       },
-      onMicTrack: (roomId, userId, stream) => {
-        this.#audioMonitor.ensure(roomId, userId, stream, false);
+      onMicTrack: (roomId, userId, stream, receiver) => {
+        this.#audioMonitor.ensure(roomId, userId, stream, false, { receiver });
         this.#transcription.attachRemote(roomId, userId, stream);
       },
     });
@@ -313,7 +420,7 @@ export default class LiveWebrtcService extends Service {
         getOwner(this).lookup("service:composer").open(opts),
       showError: (messageKey) =>
         this.toasts.error({
-          duration: 5000,
+          duration: "long",
           data: { message: i18n(messageKey) },
         }),
     });
@@ -330,12 +437,12 @@ export default class LiveWebrtcService extends Service {
         }),
       showNotice: (messageKey) =>
         this.toasts.success({
-          duration: 5000,
+          duration: "long",
           data: { message: i18n(messageKey) },
         }),
       showError: (messageKey) =>
         this.toasts.error({
-          duration: 8000,
+          duration: "extra-long",
           data: { message: i18n(messageKey) },
         }),
     });
@@ -386,7 +493,7 @@ export default class LiveWebrtcService extends Service {
       },
       showError: (messageKey) =>
         this.toasts.error({
-          duration: 5000,
+          duration: "long",
           data: { message: i18n(messageKey) },
         }),
     });
@@ -427,12 +534,18 @@ export default class LiveWebrtcService extends Service {
         camera: this.effectiveCameraQuality(roomId),
         screen: this.effectiveScreenQuality(roomId),
       }),
-      onTrack: (roomId, userId, track, streams) => {
+      onTrack: (roomId, userId, track, streams, receiver) => {
         const room = this.liveProRooms.roomById(roomId);
         if (userId < 0 && (!room || !participantCanSpeak(room, userId))) {
           return;
         }
-        this.#remoteStreamRegistry.register(roomId, userId, track, streams);
+        this.#remoteStreamRegistry.register(
+          roomId,
+          userId,
+          track,
+          streams,
+          receiver
+        );
       },
       removeRemoteStream: (roomId, userId) =>
         this.#removeRemoteStream(roomId, userId),
@@ -451,12 +564,12 @@ export default class LiveWebrtcService extends Service {
       },
       showError: (messageKey) =>
         this.toasts.error({
-          duration: 8000,
+          duration: "extra-long",
           data: { message: i18n(messageKey) },
         }),
       showNotice: (messageKey) =>
         this.toasts.default({
-          duration: 8000,
+          duration: "extra-long",
           data: { message: i18n(messageKey) },
         }),
     });
@@ -525,6 +638,7 @@ export default class LiveWebrtcService extends Service {
     this.watchingRoomId = null;
     this.#cameraRestorePromise = null;
     this.#queuedCameraRestoreRoomId = null;
+    this.#detachCameraPermissionStatus();
     this.#localVideo.destroy();
     this.#localAudio.stop();
     this.#transcription.destroy();
@@ -644,6 +758,30 @@ export default class LiveWebrtcService extends Service {
     return this.#remoteStreamRegistry.allScreenAudioStreams();
   }
 
+  get activeRemoteScreenAudioStreams() {
+    manuallyTrack(this.remoteStreamsRevision);
+    const rooms = this.liveProRooms?.rooms;
+    return this.#remoteStreamRegistry
+      .allScreenAudioStreams()
+      .filter((stream) => {
+        const participant = this.#remoteStreamRegistry.participantFor(stream);
+        if (!participant || !this.#isMeshRoom(participant.roomId)) {
+          return true;
+        }
+        const room = rooms?.find?.((entry) => entry.id === participant.roomId);
+        const participants =
+          room?.active_participants ??
+          this.liveProRooms?.roomById(participant.roomId)
+            ?.active_participants ??
+          [];
+        return (
+          participants.find(
+            (entry) => Number(entry?.id) === Number(participant.userId)
+          )?.is_screen_sharing === true
+        );
+      });
+  }
+
   get hasActiveRoom() {
     return !!this.activeRoomId;
   }
@@ -652,6 +790,24 @@ export default class LiveWebrtcService extends Service {
     return this.activeRoomId
       ? this.liveProRooms?.roomById(this.activeRoomId)
       : null;
+  }
+
+  get canToggleMute() {
+    return (
+      this.hasActiveRoom &&
+      !this.pttEnabled &&
+      this.#canPublishMediaIn(this.activeRoomId)
+    );
+  }
+
+  get canToggleCamera() {
+    return (
+      this.hasActiveRoom &&
+      (this.localVideoKind === "camera" ||
+        (this.connectionStateFor(this.activeRoomId) === "connected" &&
+          this.cameraPermissionGranted &&
+          this.canPublishCamera(this.activeRoomId)))
+    );
   }
 
   // --- Video & screen sharing ---
@@ -712,6 +868,13 @@ export default class LiveWebrtcService extends Service {
 
   get fileTransfers() {
     return this.#fileTransfers.transfers;
+  }
+
+  get #needsMicrophone() {
+    return (
+      !this.localStream ||
+      this.#livekit.sessionFor(this.activeRoomId)?.microphonePublished === false
+    );
   }
 
   setNoiseSuppressionMode(mode) {
@@ -913,6 +1076,8 @@ export default class LiveWebrtcService extends Service {
       return;
     }
 
+    unlockAudio();
+
     // Confirmed before any join state is touched, so cancelling leaves
     // nothing to unwind.
     const meshPrivacyConfirmed = await confirmMeshPrivacy(room, {
@@ -1008,6 +1173,12 @@ export default class LiveWebrtcService extends Service {
     liveLog.info("[live-pro] join response received");
 
     this.#roomTransports.set(room.id, response?.transport ?? "mesh");
+    if (this.#isMeshRoom(room.id)) {
+      this.liveProRooms?.subscribeToSignals(
+        room.id,
+        response?.signal_message_bus_last_id
+      );
+    }
     if (response?.participant_session_id) {
       this.#roomSessions.set(room.id, response.participant_session_id);
     }
@@ -1025,6 +1196,7 @@ export default class LiveWebrtcService extends Service {
 
     this.#activeRoomIds.add(room.id);
     this.#setActiveRoomId(room.id);
+    this.#syncCameraPermission();
 
     if (!this.#isMeshRoom(room.id)) {
       const connected = await this.#livekit.connect(
@@ -1042,30 +1214,48 @@ export default class LiveWebrtcService extends Service {
     this.#heartbeat.start(room.id);
     this.#idleTracker.start();
 
-    const latestParticipants =
-      this.#connectingParticipantSnapshots.get(room.id) ??
-      response?.room?.active_participants;
-    this.#connectingParticipantSnapshots.delete(room.id);
+    let latestParticipants = null;
 
-    const queuedSignals = this.#connectingSignalQueue.get(room.id) || [];
-    this.#connectingSignalQueue.delete(room.id);
-
-    if (latestParticipants) {
-      await this.#roster.handleParticipants(
-        room.id,
-        { participants: latestParticipants },
-        { offeringPeerIds: offerSenderIds(queuedSignals) }
-      );
-    }
-
-    if (this.#isMeshRoom(room.id)) {
-      for (const payload of queuedSignals) {
-        await this.#meshSignals.handle(room.id, payload);
+    // Serialize initial snapshot/signal replay with #roomMessageQueue so live
+    // MessageBus events cannot interleave while join finishes activating.
+    await this.#roomMessageQueue.enqueue(room.id, async () => {
+      if (
+        !this.#activeRoomIds.has(room.id) ||
+        this.#joinRevision !== revision
+      ) {
+        return;
       }
-    }
 
-    this.#connectingRoomIds.delete(room.id);
-    this.#bumpConnectionRevision();
+      latestParticipants =
+        this.#connectingParticipantSnapshots.get(room.id) ??
+        response?.room?.active_participants;
+      this.#connectingParticipantSnapshots.delete(room.id);
+
+      const rawQueuedSignals = this.#connectingSignalQueue.get(room.id) || [];
+      this.#connectingSignalQueue.delete(room.id);
+      const queuedSignals = coalesceQueuedSignals(rawQueuedSignals);
+
+      if (latestParticipants) {
+        await this.#roster.handleParticipants(
+          room.id,
+          { participants: latestParticipants },
+          { offeringPeerIds: offerSenderIds(queuedSignals) }
+        );
+      }
+
+      if (this.#isMeshRoom(room.id)) {
+        for (const payload of queuedSignals) {
+          await this.#meshSignals.handle(room.id, payload);
+        }
+      }
+
+      this.#connectingRoomIds.delete(room.id);
+      this.#bumpConnectionRevision();
+    });
+
+    if (!this.#activeRoomIds.has(room.id) || this.#joinRevision !== revision) {
+      return;
+    }
 
     if (this.pttEnabled) {
       this.#pttManager.startListening();
@@ -1171,10 +1361,20 @@ export default class LiveWebrtcService extends Service {
       return;
     }
 
+    const audioTrackId = stream.getAudioTracks?.()?.[0]?.id ?? null;
+
     if (element.srcObject === stream) {
-      return;
+      if (
+        !this.#boundAudioTrackIds.has(element) ||
+        this.#boundAudioTrackIds.get(element) === audioTrackId
+      ) {
+        this.#boundAudioTrackIds.set(element, audioTrackId);
+        return;
+      }
+      element.srcObject = null;
     }
 
+    this.#boundAudioTrackIds.set(element, audioTrackId);
     element.srcObject = stream;
     element.autoplay = true;
     element.playsInline = true;
@@ -1218,6 +1418,29 @@ export default class LiveWebrtcService extends Service {
     }
   }
 
+  @action
+  detachStream(stream, element) {
+    if (!element || !stream) {
+      return;
+    }
+
+    this.#boundAudioTrackIds.delete(element);
+
+    if (element.srcObject === stream) {
+      element.srcObject = null;
+    }
+
+    const participant = this.#remoteStreamRegistry.participantFor(stream);
+    if (participant) {
+      const { roomId, userId, screenAudio } = participant;
+      this.#participantAudio.untrackElement(
+        roomId,
+        userId,
+        screenAudio ? "screen" : "live"
+      );
+    }
+  }
+
   setParticipantVolume(roomId, userId, volume) {
     this.#participantAudio.setVolume(roomId, userId, volume);
   }
@@ -1246,7 +1469,7 @@ export default class LiveWebrtcService extends Service {
       return;
     }
 
-    if (!this.localStream && !(await this.#acquireMicrophone())) {
+    if (this.#needsMicrophone && !(await this.#acquireMicrophone())) {
       return;
     }
     if (this.pttEnabled) {
@@ -1593,9 +1816,20 @@ export default class LiveWebrtcService extends Service {
       return;
     }
 
+    const videoTrackId = stream.getVideoTracks?.()?.[0]?.id ?? null;
+
+    if (
+      element.srcObject === stream &&
+      this.#boundVideoTrackIds.has(element) &&
+      this.#boundVideoTrackIds.get(element) !== videoTrackId
+    ) {
+      element.srcObject = null;
+    }
     if (element.srcObject !== stream) {
       element.srcObject = stream;
     }
+
+    this.#boundVideoTrackIds.set(element, videoTrackId);
 
     // Remote audio plays through the voice canvas sinks; video elements stay
     // muted so the same stream never produces doubled audio.
@@ -1888,7 +2122,8 @@ export default class LiveWebrtcService extends Service {
 
     this.#acquiringMicrophone = true;
     try {
-      const acquired = await this.#localAudio.acquireMicrophone();
+      const acquired =
+        this.localStream || (await this.#localAudio.acquireMicrophone());
       if (acquired === null || !stillCanSpeak()) {
         return false;
       }
@@ -1900,6 +2135,16 @@ export default class LiveWebrtcService extends Service {
         return false;
       }
       await this.#replaceTrackOnAllPeers();
+      if (
+        stillCanSpeak() &&
+        this.#livekit.sessionFor(roomId)?.microphonePublished === false
+      ) {
+        this.toasts.error({
+          duration: "long",
+          data: { message: i18n("live_pro.room.mic_publish_failed") },
+        });
+        return false;
+      }
       const tier = this.effectiveVoiceQuality(roomId);
       if (tier !== QUALITY_STANDARD && stillCanSpeak()) {
         await applyVoiceQuality(this.#peerManager.micSendersFor(roomId), tier);
@@ -1950,7 +2195,7 @@ export default class LiveWebrtcService extends Service {
     if (payload.recording) {
       if (!startedBySelf) {
         this.toasts.default({
-          duration: 8000,
+          duration: "extra-long",
           data: {
             icon: "record-vinyl",
             message: i18n("live_pro.room.recording_started_toast"),
@@ -1959,7 +2204,7 @@ export default class LiveWebrtcService extends Service {
       }
     } else {
       this.toasts.default({
-        duration: 5000,
+        duration: "long",
         data: { message: i18n("live_pro.room.recording_stopped_toast") },
       });
     }
@@ -1991,7 +2236,7 @@ export default class LiveWebrtcService extends Service {
     if (!stillAllowed) {
       this.#localVideo.stop().catch(() => {});
       this.toasts.default({
-        duration: 5000,
+        duration: "long",
         data: { message: i18n("live_pro.video.room_disabled") },
       });
     }
@@ -2006,7 +2251,7 @@ export default class LiveWebrtcService extends Service {
     playMuteSound(this.currentUser?.chat_sound);
     this.liveProRooms?.setParticipantMuted(roomId, this.currentUser?.id, true);
     this.toasts.default({
-      duration: 5000,
+      duration: "long",
       data: { message: i18n("live_pro.stage.muted_by_moderator") },
     });
   }
@@ -2098,7 +2343,10 @@ export default class LiveWebrtcService extends Service {
       `[live-pro] 📨 MessageBus message: room=${roomId}, active=${this.#activeRoomIds.has(roomId)}`
     );
 
-    if (!this.#activeRoomIds.has(roomId)) {
+    if (
+      !this.#activeRoomIds.has(roomId) ||
+      this.#connectingRoomIds.has(roomId)
+    ) {
       if (
         payload.type === "participants" &&
         this.#connectingRoomIds.has(roomId)
@@ -2161,7 +2409,7 @@ export default class LiveWebrtcService extends Service {
       this.#handleKicked(roomId);
     } else if (payload.type === "chat_disabled") {
       this.toasts.default({
-        duration: 8000,
+        duration: "extra-long",
         data: { message: i18n("live_pro.chat.disabled_for_group_call") },
       });
     } else if (payload.type === "room_updated") {
@@ -2195,7 +2443,7 @@ export default class LiveWebrtcService extends Service {
       participants
     )) {
       this.toasts.default({
-        duration: 8000,
+        duration: "extra-long",
         data: {
           icon: "record-vinyl",
           message: i18n("live_pro.local_recording.started_toast", { username }),
@@ -2254,7 +2502,7 @@ export default class LiveWebrtcService extends Service {
   // remote track the sender's server-attested role, entitlements and the
   // room's media policy allow. On LiveKit the SFU enforces publish
   // permissions instead.
-  #registerRemoteTrack(roomId, userId, track, streams) {
+  #registerRemoteTrack(roomId, userId, track, streams, receiver = null) {
     const room = this.liveProRooms?.roomById(roomId);
     const mesh = this.#isMeshRoom(roomId);
     if (!remoteTrackAllowed(room, userId, track, streams, { mesh })) {
@@ -2274,7 +2522,13 @@ export default class LiveWebrtcService extends Service {
       return;
     }
 
-    this.#remoteStreamRegistry.register(roomId, userId, track, streams);
+    this.#remoteStreamRegistry.register(
+      roomId,
+      userId,
+      track,
+      streams,
+      receiver
+    );
   }
 
   // Whether the local user may attach media to peers in this room. Honest
@@ -2326,6 +2580,9 @@ export default class LiveWebrtcService extends Service {
     this.#teardownRoom(roomId);
 
     if (this.#activeRoomIds.size === 0) {
+      if (this.localVideoKind) {
+        this.#localVideo.stop({ broadcast: false }).catch(() => {});
+      }
       this.#localAudio.stop();
     }
   }
@@ -2387,7 +2644,7 @@ export default class LiveWebrtcService extends Service {
 
       if (wasAfk && this.#idleTracker.wasAutoMuted) {
         this.toasts.success({
-          duration: 5000,
+          duration: "long",
           data: {
             message: i18n("live_pro.idle.auto_muted"),
             actions: [
@@ -2449,7 +2706,7 @@ export default class LiveWebrtcService extends Service {
 
     const name = roomNames[0] || "the room";
     this.toasts.default({
-      duration: 8000,
+      duration: "extra-long",
       data: { message: i18n("live_pro.idle.disconnected", { room: name }) },
     });
   }
@@ -2460,7 +2717,7 @@ export default class LiveWebrtcService extends Service {
     if (this.#acquiringMicrophone) {
       return;
     }
-    if (!this.localStream && !(await this.#acquireMicrophone())) {
+    if (this.#needsMicrophone && !(await this.#acquireMicrophone())) {
       return;
     }
     if (!this.#pttManager.active) {
@@ -2474,5 +2731,70 @@ export default class LiveWebrtcService extends Service {
   #handlePttRelease() {
     this.pttActive = false;
     this.#setMicEnabled(false);
+  }
+
+  #syncCameraPermission() {
+    if (this.#cameraPermissionStatus) {
+      this.cameraPermissionGranted =
+        this.#cameraPermissionStatus.state === "granted";
+      return Promise.resolve(this.cameraPermissionGranted);
+    }
+
+    if (this.#cameraPermissionSyncPromise) {
+      return this.#cameraPermissionSyncPromise;
+    }
+
+    const sync = this.#queryCameraPermission().finally(() => {
+      if (this.#cameraPermissionSyncPromise === sync) {
+        this.#cameraPermissionSyncPromise = null;
+      }
+    });
+    this.#cameraPermissionSyncPromise = sync;
+    return sync;
+  }
+
+  async #queryCameraPermission() {
+    if (!navigator.permissions?.query) {
+      this.cameraPermissionGranted = false;
+      return false;
+    }
+
+    try {
+      const status = await navigator.permissions.query({ name: "camera" });
+      if (this.isDestroying) {
+        return false;
+      }
+      this.#attachCameraPermissionStatus(status);
+      return this.cameraPermissionGranted;
+    } catch {
+      if (!this.isDestroying) {
+        this.cameraPermissionGranted = false;
+      }
+      return false;
+    }
+  }
+
+  #attachCameraPermissionStatus(status) {
+    this.#detachCameraPermissionStatus();
+    this.#cameraPermissionStatus = status;
+    this.cameraPermissionGranted = status.state === "granted";
+    this.#cameraPermissionChangeHandler = () => {
+      if (this.isDestroying) {
+        return;
+      }
+      this.cameraPermissionGranted = status.state === "granted";
+    };
+    status.addEventListener?.("change", this.#cameraPermissionChangeHandler);
+  }
+
+  #detachCameraPermissionStatus() {
+    if (this.#cameraPermissionStatus && this.#cameraPermissionChangeHandler) {
+      this.#cameraPermissionStatus.removeEventListener?.(
+        "change",
+        this.#cameraPermissionChangeHandler
+      );
+    }
+    this.#cameraPermissionStatus = null;
+    this.#cameraPermissionChangeHandler = null;
   }
 }

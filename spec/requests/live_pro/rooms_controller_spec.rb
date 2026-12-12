@@ -597,6 +597,31 @@ RSpec.describe LivePro::RoomsController do
         user.reload
         expect(user.user_status).to be_nil
       end
+
+      it "hides the public room name when live_pro_allowed_groups excludes anonymous users on a public site" do
+        SiteSetting.login_required = false
+        SiteSetting.live_pro_allowed_groups = Group::AUTO_GROUPS[:logged_in_users].to_s
+        sign_in(user)
+
+        post "/live-pro/rooms/#{room.id}/join.json"
+
+        user.reload
+        expect(user.user_status.emoji).to eq("headphones")
+        expect(user.user_status.description).to eq("In a live room")
+        expect(user.user_status.description).not_to include(room.name)
+      end
+    end
+
+    it "returns the signal channel position to resume from" do
+      sign_in(user)
+      MessageBus.publish(LivePro.room_signal_channel(room.id), { type: "signal" })
+
+      post "/live-pro/rooms/#{room.id}/join.json"
+
+      expect(response.status).to eq(200)
+      expect(response.parsed_body["signal_message_bus_last_id"]).to eq(
+        MessageBus.last_id(LivePro.room_signal_channel(room.id)),
+      )
     end
   end
 
@@ -1428,6 +1453,30 @@ RSpec.describe LivePro::RoomsController do
       expect(response.status).to eq(200)
       expect(private_room.reload.max_quality_profile).to be_nil
     end
+
+    it "downgrades remaining members' live and AFK statuses when a public room becomes private" do
+      SiteSetting.enable_user_status = true
+      SiteSetting.live_pro_auto_status_enabled = true
+      room.update!(creator: room_owner)
+      room.room_memberships.create!(user: user)
+      room.room_memberships.create!(user: other_participant)
+      LivePro::ParticipantTracker.add(room.id, user.id)
+      LivePro::ParticipantTracker.add(room.id, other_participant.id)
+      LivePro::UserStatusManager.set_live_pro_status(user, room)
+      LivePro::UserStatusManager.set_live_pro_status(other_participant, room)
+      LivePro::UserStatusManager.set_afk_status(other_participant, room)
+      sign_in(room_owner)
+
+      put "/live-pro/rooms/#{room.id}.json", params: { room: { public: false } }
+
+      expect(response.status).to eq(200)
+      expect(user.reload.user_status.emoji).to eq("headphones")
+      expect(user.user_status.description).to eq("In a live room")
+      expect(user.user_status.description).not_to include(room.name)
+      expect(other_participant.reload.user_status.emoji).to eq("sleeping")
+      expect(other_participant.user_status.description).to eq("AFK in a live room")
+      expect(other_participant.user_status.description).not_to include(room.name)
+    end
   end
 
   describe "#destroy" do
@@ -1607,7 +1656,7 @@ RSpec.describe LivePro::RoomsController do
       }
 
       messages =
-        MessageBus.track_publish(LivePro.room_channel(room.id)) do
+        MessageBus.track_publish(LivePro.room_signal_channel(room.id)) do
           post "/live-pro/rooms/#{room.id}/signal.json",
                params: {
                  payload: {
@@ -1637,7 +1686,7 @@ RSpec.describe LivePro::RoomsController do
 
     it "accepts batched events payloads" do
       messages =
-        MessageBus.track_publish(LivePro.room_channel(room.id)) do
+        MessageBus.track_publish(LivePro.room_signal_channel(room.id)) do
           post "/live-pro/rooms/#{room.id}/signal.json",
                params: {
                  payload: {
@@ -1673,7 +1722,7 @@ RSpec.describe LivePro::RoomsController do
 
     it "relays multi-recipient batched messages" do
       messages =
-        MessageBus.track_publish(LivePro.room_channel(room.id)) do
+        MessageBus.track_publish(LivePro.room_signal_channel(room.id)) do
           post "/live-pro/rooms/#{room.id}/signal.json",
                params: {
                  payload: {
@@ -1712,6 +1761,37 @@ RSpec.describe LivePro::RoomsController do
     end
   end
 
+  describe "#signal backlog" do
+    before do
+      sign_in(user)
+      @participant_session_id = establish_presence!(room, user)
+      establish_presence!(room, staff)
+    end
+
+    it "publishes signals on a dedicated channel with a short-lived backlog" do
+      publishes = []
+      allow(MessageBus).to receive(:publish).and_wrap_original do |original, channel, data, opts|
+        publishes << { channel: channel, max_backlog_age: opts&.dig(:max_backlog_age) }
+        original.call(channel, data, opts)
+      end
+
+      post "/live-pro/rooms/#{room.id}/signal.json",
+           params: {
+             payload: {
+               recipient_id: staff.id,
+               events: [{ type: "offer", sdp: "v=0" }],
+             },
+             participant_session_id: @participant_session_id,
+           },
+           as: :json
+
+      expect(response.status).to eq(204)
+      expect(publishes).to contain_exactly(
+        { channel: LivePro.room_signal_channel(room.id), max_backlog_age: LivePro::SIGNAL_BACKLOG_AGE },
+      )
+    end
+  end
+
   describe "#signal validation" do
     before do
       sign_in(user)
@@ -1721,7 +1801,7 @@ RSpec.describe LivePro::RoomsController do
     end
 
     def post_signal_payload(payload)
-      MessageBus.track_publish(LivePro.room_channel(room.id)) do
+      MessageBus.track_publish(LivePro.room_signal_channel(room.id)) do
         post "/live-pro/rooms/#{room.id}/signal.json",
              params: {
                payload: payload,
@@ -1887,6 +1967,47 @@ RSpec.describe LivePro::RoomsController do
     end
   end
 
+  describe "#signal stored size" do
+    before do
+      sign_in(user)
+      @participant_session_id = establish_presence!(room, user)
+      establish_presence!(room, staff)
+    end
+
+    def post_offers(sdps)
+      MessageBus.track_publish(LivePro.room_signal_channel(room.id)) do
+        post "/live-pro/rooms/#{room.id}/signal.json",
+             params: {
+               payload: {
+                 recipient_id: staff.id,
+                 events: sdps.map { |sdp| { type: "offer", sdp: sdp } },
+               },
+               participant_session_id: @participant_session_id,
+             },
+             as: :json
+      end
+    end
+
+    it "counts an sdp by its JSON-encoded size" do
+      # Each control character takes six bytes once escaped.
+      sdp = "\u0001" * (LivePro::SignalValidator::MAX_SDP_BYTES / 4)
+
+      messages = post_offers([sdp])
+
+      expect(response.status).to eq(400)
+      expect(messages).to be_empty
+    end
+
+    it "rejects a recipient batch larger than one stored envelope may be" do
+      sdp = "a" * (LivePro::SignalValidator::MAX_SDP_BYTES - 100)
+
+      messages = post_offers([sdp] * 3)
+
+      expect(response.status).to eq(400)
+      expect(messages).to be_empty
+    end
+  end
+
   describe "#signal rate limits" do
     before do
       RateLimiter.enable
@@ -1914,7 +2035,7 @@ RSpec.describe LivePro::RoomsController do
     end
 
     def post_burst(recipient_ids, events_per_recipient)
-      MessageBus.track_publish(LivePro.room_channel(room.id)) do
+      MessageBus.track_publish(LivePro.room_signal_channel(room.id)) do
         post "/live-pro/rooms/#{room.id}/signal.json",
              params: {
                payload: {
@@ -1944,6 +2065,30 @@ RSpec.describe LivePro::RoomsController do
       expect(response.status).to eq(204)
     end
 
+    it "accepts a full mesh room join burst from a client with many addresses" do
+      recipient_ids = recipient_sessions!(49)
+      # A browser offer runs to a few hundred CRLF-terminated lines.
+      sdp = 200.times.map { |line| "a=attribute-#{line}:#{"x" * 20}\r\n" }.join
+      candidates =
+        19.times.map do |seq|
+          {
+            type: "candidate",
+            candidate: {
+              candidate:
+                "candidate:#{seq} 1 udp 2122260223 2001:db8::#{seq} 50000 typ host generation 0 ufrag abcd network-id #{seq}",
+              sdpMid: "0",
+              sdpMLineIndex: 0,
+              usernameFragment: "abcd",
+            },
+          }
+        end
+
+      messages = post_burst(recipient_ids, [{ type: "offer", sdp: sdp }] + candidates)
+
+      expect(response.status).to eq(204)
+      expect(messages.size).to eq(49)
+    end
+
     it "rejects sustained signaling before any MessageBus work happens" do
       recipient_ids = recipient_sessions!(49)
       max_events =
@@ -1958,6 +2103,21 @@ RSpec.describe LivePro::RoomsController do
 
       expect(response.status).to eq(429)
       expect(messages).to be_empty
+    end
+
+    it "limits the bytes one user can signal per minute" do
+      stub_const(LivePro::RoomsController, :SIGNAL_BYTES_PER_USER_PER_MINUTE, 10_000) do
+        recipient_ids = recipient_sessions!(1)
+        offer = [{ type: "offer", sdp: "a" * 6_000 }]
+
+        post_burst(recipient_ids, offer)
+        expect(response.status).to eq(204)
+
+        messages = post_burst(recipient_ids, offer)
+
+        expect(response.status).to eq(429)
+        expect(messages).to be_empty
+      end
     end
 
     it "limits a room's aggregate signaling across users" do
@@ -1978,7 +2138,7 @@ RSpec.describe LivePro::RoomsController do
 
         sign_in(staff)
         messages =
-          MessageBus.track_publish(LivePro.room_channel(room.id)) do
+          MessageBus.track_publish(LivePro.room_signal_channel(room.id)) do
             post "/live-pro/rooms/#{room.id}/signal.json",
                  params: {
                    payload: {
@@ -2046,7 +2206,7 @@ RSpec.describe LivePro::RoomsController do
       session_id = response.parsed_body["participant_session_id"]
 
       messages =
-        MessageBus.track_publish(LivePro.room_channel(room.id)) do
+        MessageBus.track_publish(LivePro.room_signal_channel(room.id)) do
           post_signal(room, session_id, recipient: other_participant)
         end
 
@@ -2060,7 +2220,7 @@ RSpec.describe LivePro::RoomsController do
       establish_presence!(room, other_participant)
 
       messages =
-        MessageBus.track_publish(LivePro.room_channel(room.id)) do
+        MessageBus.track_publish(LivePro.room_signal_channel(room.id)) do
           post_signal(room, nil, recipient: other_participant)
         end
 
@@ -2079,7 +2239,7 @@ RSpec.describe LivePro::RoomsController do
       post "/live-pro/rooms/#{room.id}/join.json"
 
       messages =
-        MessageBus.track_publish(LivePro.room_channel(room.id)) do
+        MessageBus.track_publish(LivePro.room_signal_channel(room.id)) do
           post_signal(room, stale_session_id, recipient: other_participant)
         end
 
@@ -2098,7 +2258,7 @@ RSpec.describe LivePro::RoomsController do
 
       sign_in(user)
       messages =
-        MessageBus.track_publish(LivePro.room_channel(room.id)) do
+        MessageBus.track_publish(LivePro.room_signal_channel(room.id)) do
           post_signal(room, session_id, recipient: other_participant)
         end
 
@@ -2112,7 +2272,7 @@ RSpec.describe LivePro::RoomsController do
       establish_presence!(room, staff)
 
       messages =
-        MessageBus.track_publish(LivePro.room_channel(room.id)) do
+        MessageBus.track_publish(LivePro.room_signal_channel(room.id)) do
           post "/live-pro/rooms/#{room.id}/signal.json",
                params: {
                  payload: {
@@ -2143,7 +2303,7 @@ RSpec.describe LivePro::RoomsController do
 
       sign_in(other_participant)
       messages =
-        MessageBus.track_publish(LivePro.room_channel(room.id)) do
+        MessageBus.track_publish(LivePro.room_signal_channel(room.id)) do
           post_signal(room, session_id, recipient: user)
         end
 

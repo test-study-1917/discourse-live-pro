@@ -31,7 +31,7 @@ describe "Voice settings" do
     expect(page).to have_css(".live-pro-voice-settings-modal")
   end
 
-  it "offers the audio processing controls" do
+  it "offers audio processing controls and toggles echo cancellation independently" do
     join_room
     open_voice_settings
 
@@ -40,11 +40,6 @@ describe "Voice settings" do
       expect(page).to have_content(I18n.t("js.live_pro.voice_settings.echo_cancellation"))
       expect(page).to have_content(I18n.t("js.live_pro.voice_settings.auto_gain_control"))
     end
-  end
-
-  it "toggles echo cancellation and automatic gain control" do
-    join_room
-    open_voice_settings
 
     ec_toggle =
       PageObjects::Components::DToggleSwitch.new(".live-pro-voice-settings__echo-cancellation-toggle")
@@ -64,6 +59,8 @@ describe "Voice settings" do
   # running — the modal spec covers DTLN, the submenu spec covers RNNoise.
   it "enables AI noise cancellation from the voice settings modal and shows the mic badge" do
     join_room
+    click_button(I18n.t("js.live_pro.room.mic_off"))
+    expect(page).to have_button(I18n.t("js.live_pro.room.mic_on"))
     open_voice_settings
 
     mode_select =
@@ -76,6 +73,8 @@ describe "Voice settings" do
 
   it "enables AI noise cancellation from the mic dropdown submenu" do
     join_room
+    click_button(I18n.t("js.live_pro.room.mic_off"))
+    expect(page).to have_button(I18n.t("js.live_pro.room.mic_on"))
 
     find("button[data-identifier='live-pro-audio-menu']").click
     within(".fk-d-menu[data-identifier='live-pro-audio-menu']") do

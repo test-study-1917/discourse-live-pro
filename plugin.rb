@@ -118,6 +118,13 @@ after_initialize do
   # Discourse's notification enum reserves 1000 for bundled Live.
   Notification.types[:live_pro_invitation] = 1001
 
+  register_notification_visibility_rule(types: [:live_pro_invitation]) do |guardian|
+    room_id = Notification::Feed.data_id("room_id")
+    rooms = LivePro::Room.visible_to(guardian).unscope(where: :ephemeral)
+
+    Notification::Feed.exists(rooms.where("live_pro_rooms.id = #{room_id}"))
+  end
+
   # Chat snapshots the hashtag orderings into Site.markdown_additional_options
   # at its own after_initialize, which runs before this one (plugins load
   # alphabetically) — refresh it so chat transcripts quoted inside posts can
@@ -241,6 +248,10 @@ after_initialize do
 
     if name.to_sym == :live_pro_auto_status_enabled && !new_value
       LivePro::UserStatusManager.clear_all!
+    end
+    LivePro::UserStatusManager.clear_all! if name.to_sym == :enable_user_status && new_value
+    if %i[live_pro_allowed_groups login_required].include?(name.to_sym)
+      LivePro::UserStatusManager.refresh_active_room_statuses
     end
 
     # Surface a bad URL or key pair on the admin status panel within seconds

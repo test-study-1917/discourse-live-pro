@@ -86,10 +86,99 @@ module LivePro
       [status.set_at.iso8601(6), status.emoji, status.description].join(":")
     end
 
-    # Don't put the name of a private room in a site-wide status.
+    def self.refresh_room_statuses(room)
+      return unless SiteSetting.enable_user_status && SiteSetting.live_pro_auto_status_enabled
+
+      user_ids = LivePro::ParticipantTracker.human_user_ids(room.id)
+      return if user_ids.empty?
+
+      live_pro_description = status_description(room)
+      afk_description = status_description(room, afk: true)
+
+      User
+        .where(id: user_ids)
+        .includes(:user_status, :user_option)
+        .each do |user|
+          next unless live_pro_status_active?(user)
+
+          update_owned_status(user, live_pro_description, afk_description)
+        end
+    end
+
+    def self.refresh_active_room_statuses
+      return unless SiteSetting.enable_user_status && SiteSetting.live_pro_auto_status_enabled
+
+      owned_ids = Discourse.redis.hkeys(OWNERS_KEY).map(&:to_i)
+      return if owned_ids.empty?
+
+      room_ids = LivePro::ParticipantTracker.recently_active_room_ids
+      return if room_ids.empty?
+
+      rooms = LivePro::Room.public_rooms.persistent.where(id: room_ids).to_a
+      return if rooms.empty?
+
+      owned_set = owned_ids.to_set
+      states = LivePro::ParticipantTracker.room_states(rooms.map(&:id))
+      descriptions_by_user_id = {}
+
+      rooms.each do |room|
+        state = states[room.id]
+        next unless state
+
+        target_ids =
+          state.participant_ids.select do |user_id|
+            user_id.positive? && owned_set.include?(user_id)
+          end
+        next if target_ids.empty?
+
+        descriptions = [status_description(room), status_description(room, afk: true)]
+        target_ids.each { |user_id| descriptions_by_user_id[user_id] = descriptions }
+      end
+
+      return if descriptions_by_user_id.empty?
+
+      User
+        .where(id: descriptions_by_user_id.keys)
+        .includes(:user_status, :user_option)
+        .each do |user|
+          next unless live_pro_status_active?(user)
+
+          live_pro_description, afk_description = descriptions_by_user_id[user.id]
+          update_owned_status(user, live_pro_description, afk_description)
+        end
+    end
+
+    private_class_method def self.update_owned_status(user, live_pro_description, afk_description)
+      status = user.user_status
+      description = status.emoji == AFK_EMOJI ? afk_description : live_pro_description
+      set_status(user, description, status.emoji)
+    end
+
+    # Statuses are visible site-wide, so a room's name only appears when every
+    # potential status viewer can also see the room.
+    private_class_method def self.room_name_visible_site_wide?(room)
+      return false unless room.public? && !room.ephemeral? && SiteSetting.live_pro_enabled?
+
+      if SiteSetting.login_required
+        return SiteSetting.live_pro_allowed_groups_map.intersect?(all_logged_in_groups)
+      end
+
+      SiteSetting.live_pro_allowed_groups_map.include?(Group::AUTO_GROUPS[:anonymous_users])
+    end
+
+    private_class_method def self.all_logged_in_groups
+      @all_logged_in_groups ||= [
+        Group::AUTO_GROUPS[:everyone],
+        Group::AUTO_GROUPS[:logged_in_users],
+        Group::AUTO_GROUPS[:trust_level_0],
+      ].freeze
+    end
+
     private_class_method def self.status_description(room, afk: false)
       prefix = afk ? "afk_" : ""
-      return(I18n.t("live_pro.user_status.#{prefix}in_room", room_name: room.name)) if room.public?
+      if room_name_visible_site_wide?(room)
+        return I18n.t("live_pro.user_status.#{prefix}in_room", room_name: room.name)
+      end
 
       I18n.t("live_pro.user_status.#{prefix}in_private_room")
     end

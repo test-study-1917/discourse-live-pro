@@ -141,6 +141,10 @@ export default class LivekitRoomSession {
     this.#getQualityTiers = getQualityTiers;
   }
 
+  get microphonePublished() {
+    return !!this.#micPublication;
+  }
+
   async connect(wsUrl, token) {
     this.#sdk ||= await this.#loadSdk();
 
@@ -356,7 +360,13 @@ export default class LivekitRoomSession {
         publication.source === this.#sdk.Track.Source.ScreenShareAudio
           ? []
           : [track.mediaStream ?? new MediaStream()];
-      this.#onTrack(this.#roomId, userId, track.mediaStreamTrack, streams);
+      this.#onTrack(
+        this.#roomId,
+        userId,
+        track.mediaStreamTrack,
+        streams,
+        track.receiver
+      );
     });
   }
 
@@ -668,7 +678,13 @@ export default class LivekitRoomSession {
         ? []
         : [track.mediaStream ?? new MediaStream()];
 
-      this.#onTrack(this.#roomId, userId, track.mediaStreamTrack, streams);
+      this.#onTrack(
+        this.#roomId,
+        userId,
+        track.mediaStreamTrack,
+        streams,
+        track.receiver
+      );
     });
 
     room.on(RoomEvent.TrackPublished, (publication) => {

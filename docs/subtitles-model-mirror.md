@@ -4,7 +4,7 @@
 
 部分站点无法让用户的浏览器访问 `huggingface.co`，或不希望依赖外部托管（例如内网隔离部署、企业内网环境，或希望完全掌控静态资源字节的站点）。这些站点可以自行托管模型文件，并将 `live_pro_stt_model_base_url` 站点设置指向自己的镜像地址。
 
-镜像仅涉及**模型权重文件**。运行时资源包（Worker、VAD、onnxruntime）始终由插件自身的 `public/` 目录直接提供服务，无需额外托管。
+镜像仅涉及**模型权重文件**。运行时资源包（Worker、Cohere 分词器、VAD、onnxruntime）始终由插件自身的 `public/` 目录直接提供服务，无需额外托管。
 
 ## 需要镜像的内容
 
@@ -12,10 +12,12 @@
 
 | 目录 | 模型 | 体积 |
 | --- | --- | --- |
-| `ultra-q4/` | Parakeet Ultra，4-bit 编码器（默认，“最佳质量”） | ~410 MB |
-| `redux-w2a8/` | Parakeet Redux，2-bit 编码器（“较小体积”） | ~210 MB |
+| `cohere-transcribe-2-nano-q4/` | Cohere Transcribe 2 Nano（默认，支持中文） | ~280 MB |
+| `cohere-transcribe-2-q4/` | Cohere Transcribe 2（支持中文） | ~1.3 GB |
+| `ultra-q4/` | Parakeet Ultra，4-bit 编码器 | ~410 MB |
+| `redux-w2a8/` | Parakeet Redux，2-bit 编码器 | ~210 MB |
 
-每个目录中均包含以下三个同名文件：
+两个 Parakeet 目录各包含以下三个文件：
 
 | 文件 | 用途 |
 | --- | --- |
@@ -23,20 +25,30 @@
 | `decoder_joint-model.int8.onnx` | int8 解码器/联合网络（运行于 WASM） |
 | `vocab.txt` | 分词器词表 |
 
+两个 Cohere 目录各需六个文件：`encoder-fp16.onnx`、`encoder-fp16.onnx.data`、`encoder.onnx`、`encoder.onnx.data`、`decoder.bin`、`decoder.json`。浏览器依据 WebGPU 能力选择编码器。
+
 使用插件锁定的 commit 下载这些文件（锁定版本见 `assets/javascripts/discourse/lib/live-pro/stt-models.js` 中的 `DEFAULT_MODEL_ROOT`）：
 
 ```bash
-REV=0862913c8a5c08254d1082747c6443a06e062988
-for model in ultra-q4 redux-w2a8; do
-  mkdir -p "discourse-stt/$model"
-  for f in encoder-model.onnx decoder_joint-model.int8.onnx vocab.txt; do
-    curl -L -o "discourse-stt/$model/$f" \
-      "https://huggingface.co/Discourse/Discourse-STT/resolve/$REV/$model/$f"
+REV=adea09a3f301fb6f057b3911541789a700d3a25f
+BASE="https://huggingface.co/Discourse/Discourse-STT/resolve/$REV"
+PARAKEET_FILES="encoder-model.onnx decoder_joint-model.int8.onnx vocab.txt"
+COHERE_FILES="encoder-fp16.onnx encoder-fp16.onnx.data encoder.onnx encoder.onnx.data decoder.bin decoder.json"
+
+download() {
+  mkdir -p "discourse-stt/$1"
+  for f in $2; do
+    curl -fL -o "discourse-stt/$1/$f" "$BASE/$1/$f"
   done
-done
+}
+
+download cohere-transcribe-2-nano-q4 "$COHERE_FILES"
+download cohere-transcribe-2-q4 "$COHERE_FILES"
+download ultra-q4 "$PARAKEET_FILES"
+download redux-w2a8 "$PARAKEET_FILES"
 ```
 
-这些模型采用 CC-BY-4.0 协议。仓库的 README 中列出了各个文件的署名信息与原始来源。
+Cohere 模型采用 Apache-2.0 协议，Parakeet 模型采用 CC-BY-4.0 协议。仓库的 README 中列出了各个文件的署名信息与原始来源。
 
 插件仅请求 `<base_url>/<folder>/<file>`，不会请求其他路径。
 
@@ -80,6 +92,8 @@ live_pro_stt_model_base_url = https://cdn.example.com/models/discourse-stt
 ```bash
 flite -t "the quick brown fox jumps over the lazy dog" /tmp/fix.wav
 STT_MODEL_DIR=/path/to/discourse-stt/ultra-q4 \
+  node scripts/smoke-stt-worker.mjs /tmp/fix.wav
+STT_ENGINE=cohere STT_MODEL_DIR=/path/to/discourse-stt/cohere-transcribe-2-nano-q4 \
   node scripts/smoke-stt-worker.mjs /tmp/fix.wav
 ```
 

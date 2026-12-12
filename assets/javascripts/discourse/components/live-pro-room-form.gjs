@@ -96,8 +96,14 @@ export default class LiveRoomForm extends Component {
     }
     try {
       const collection = this.chatApi.channels();
-      await collection.load();
-      this.chatChannels = (collection.items ?? []).filter(
+      const limit = 25;
+      for (let offset = 0; ; offset += limit) {
+        await collection.load({ limit });
+        if (collection.items.length < offset + limit) {
+          break;
+        }
+      }
+      this.chatChannels = collection.items.filter(
         (channel) => channel.threadingEnabled
       );
     } catch (e) {
