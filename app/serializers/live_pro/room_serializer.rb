@@ -76,11 +76,13 @@ module LivePro
     end
 
     def active_participants
+      users, reconnecting_ids = roster
       LivePro::RoomBroadcaster.participant_entries(
         object,
-        tracked_participants,
+        users,
         guardian: scope,
         metadata: participant_metadata,
+        reconnecting_ids: reconnecting_ids,
       )
     end
 
@@ -222,6 +224,18 @@ module LivePro
         else
           LivePro::ParticipantTracker.list(object.id)
         end
+    end
+
+    # Members the server has lost contact with but who can still resume their
+    # mesh call stay listed, flagged, on every payload.
+    def roster
+      if directory_entry
+        reconnecting = directory_entry.reconnecting_users
+        return [tracked_participants + reconnecting, reconnecting.map(&:id)]
+      end
+
+      participants = LivePro::ParticipantTracker.roster(object.id)
+      [participants.users, participants.reconnecting_ids]
     end
 
     def participant_metadata

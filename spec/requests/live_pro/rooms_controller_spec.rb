@@ -81,6 +81,28 @@ RSpec.describe LivePro::RoomsController do
       LivePro::ParticipantTracker.clear(room.id)
     end
 
+    it "lists a member whose presence lapsed but whose session is resumable as reconnecting" do
+      sign_in(user)
+      LivePro::ParticipantTracker.add(room.id, other_participant.id)
+      LivePro::ParticipantTracker.update_metadata(
+        room.id,
+        other_participant.id,
+        { role: "participant" },
+      )
+      LivePro::ParticipantTracker.create_participant_session!(room.id, other_participant.id)
+      LivePro::ParticipantTracker.pin_transport!(room.id, "mesh")
+      LivePro::ParticipantTracker.expire_presence(room.id, other_participant.id)
+
+      get "/live-pro/rooms.json"
+
+      listed_room = response.parsed_body["rooms"].find { |candidate| candidate["id"] == room.id }
+      expect(listed_room["active_participants"]).to contain_exactly(
+        include("id" => other_participant.id, "reconnecting" => true),
+      )
+    ensure
+      LivePro::ParticipantTracker.clear(room.id)
+    end
+
     it "does not add membership queries as the directory grows" do
       sign_in(user)
       get "/live-pro/rooms.json"
@@ -216,6 +238,29 @@ RSpec.describe LivePro::RoomsController do
       get "/live-pro/rooms/#{private_room.id}.json"
 
       expect(response.status).to eq(403)
+    end
+
+    it "marks a member whose presence lapsed but whose session is resumable as reconnecting" do
+      LivePro::ParticipantTracker.add(room.id, user.id)
+      LivePro::ParticipantTracker.add(room.id, other_participant.id)
+      LivePro::ParticipantTracker.update_metadata(
+        room.id,
+        other_participant.id,
+        { role: "participant" },
+      )
+      LivePro::ParticipantTracker.create_participant_session!(room.id, other_participant.id)
+      LivePro::ParticipantTracker.pin_transport!(room.id, "mesh")
+      LivePro::ParticipantTracker.expire_presence(room.id, other_participant.id)
+      sign_in(user)
+
+      get "/live-pro/rooms/#{room.id}.json"
+
+      expect(response.status).to eq(200)
+      participants = response.parsed_body["room"]["active_participants"]
+      expect(participants.map { |p| p["id"] }).to contain_exactly(user.id, other_participant.id)
+      expect(participants.find { |p| p["id"] == other_participant.id }).to include(
+        "reconnecting" => true,
+      )
     end
   end
 
@@ -743,8 +788,9 @@ RSpec.describe LivePro::RoomsController do
       expect(LivePro::ParticipantTracker.participant_session?(room.id, user.id)).to eq(false)
     end
 
-    it "flags lapsed members with a resumable session so peers keep their media" do
+    it "keeps lapsed members with a resumable session on the roster so peers keep their media" do
       sign_in(user)
+      LivePro::ParticipantTracker.pin_transport!(room.id, "mesh")
       session_id = establish_presence!(room, user)
       establish_presence!(room, other_participant)
       LivePro::ParticipantTracker.update_metadata(
@@ -762,7 +808,15 @@ RSpec.describe LivePro::RoomsController do
 
       expect(response.status).to eq(204)
       participants_message = published.find { |data| data[:type] == "participants" }
-      expect(participants_message[:participants].map { |p| p[:id] }).to contain_exactly(user.id)
+      expect(participants_message[:participants].map { |p| p[:id] }).to contain_exactly(
+        user.id,
+        other_participant.id,
+      )
+      reconnecting = participants_message[:participants].find { |p| p[:id] == other_participant.id }
+      expect(reconnecting[:reconnecting]).to eq(true)
+      expect(participants_message[:participants].find { |p| p[:id] == user.id }).not_to have_key(
+        :reconnecting,
+      )
       expect(participants_message[:resuming_ids]).to contain_exactly(other_participant.id)
     end
 
@@ -1564,6 +1618,72 @@ RSpec.describe LivePro::RoomsController do
 
       entry = response.parsed_body["participants"].find { |p| p["id"] == private_room_member.id }
       expect(entry).to include("can_publish_video" => true, "can_screen_share" => false)
+    end
+
+    it "lists a member whose presence lapsed but whose session is resumable as reconnecting" do
+      sign_in(user)
+      LivePro::ParticipantTracker.add(room.id, user.id)
+      LivePro::ParticipantTracker.add(room.id, other_participant.id)
+      LivePro::ParticipantTracker.update_metadata(
+        room.id,
+        other_participant.id,
+        { role: "participant" },
+      )
+      LivePro::ParticipantTracker.create_participant_session!(room.id, other_participant.id)
+      LivePro::ParticipantTracker.pin_transport!(room.id, "mesh")
+      LivePro::ParticipantTracker.expire_presence(room.id, other_participant.id)
+
+      get "/live-pro/rooms/#{room.id}/participants.json"
+
+      expect(response.status).to eq(200)
+      participants = response.parsed_body["participants"]
+      expect(participants.map { |p| p["id"] }).to contain_exactly(user.id, other_participant.id)
+      expect(participants.find { |p| p["id"] == other_participant.id }).to include(
+        "reconnecting" => true,
+      )
+      expect(participants.find { |p| p["id"] == user.id }).not_to have_key("reconnecting")
+    end
+
+    it "lists a reconnecting stage member with their current role, not the one stored before they lapsed" do
+      room.update!(room_type: LivePro::Room::ROOM_TYPE_STAGE)
+      sign_in(user)
+      LivePro::ParticipantTracker.pin_transport!(room.id, "mesh")
+      LivePro::ParticipantTracker.add(room.id, user.id)
+      LivePro::ParticipantTracker.add(room.id, other_participant.id)
+      LivePro::ParticipantTracker.update_metadata(
+        room.id,
+        other_participant.id,
+        { role: "speaker", is_muted: false },
+      )
+      LivePro::ParticipantTracker.create_participant_session!(room.id, other_participant.id)
+      LivePro::ParticipantTracker.expire_presence(room.id, other_participant.id)
+
+      get "/live-pro/rooms/#{room.id}/participants.json"
+
+      entry = response.parsed_body["participants"].find { |p| p["id"] == other_participant.id }
+      expect(entry).to include("reconnecting" => true, "role" => "participant", "is_muted" => true)
+    end
+
+    it "drops the raised hand of a reconnecting stage member approved while away" do
+      room.update!(room_type: LivePro::Room::ROOM_TYPE_STAGE)
+      sign_in(user)
+      LivePro::ParticipantTracker.pin_transport!(room.id, "mesh")
+      LivePro::ParticipantTracker.add(room.id, user.id)
+      LivePro::ParticipantTracker.add(room.id, other_participant.id)
+      LivePro::ParticipantTracker.update_metadata(
+        room.id,
+        other_participant.id,
+        { role: "participant", hand_raised_at: 123.0 },
+      )
+      LivePro::ParticipantTracker.create_participant_session!(room.id, other_participant.id)
+      LivePro::ParticipantTracker.expire_presence(room.id, other_participant.id)
+      LivePro::StageRoles.grant_session_speaker!(room, other_participant)
+
+      get "/live-pro/rooms/#{room.id}/participants.json"
+
+      entry = response.parsed_body["participants"].find { |p| p["id"] == other_participant.id }
+      expect(entry).to include("reconnecting" => true, "role" => "speaker")
+      expect(entry).not_to have_key("hand_raised_at")
     end
   end
 

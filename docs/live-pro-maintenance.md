@@ -1,6 +1,6 @@
 # 安装与维护 Live Pro
 
-将 Live Pro 安装为 `plugins/discourse-live-pro`，并与 Discourse 内置的 `plugins/live` 并存。本发行版适配 Discourse 提交 `0ff6b3bb682d213489813c50d72b72f587d343aa`，包含其前端 API 与 `discourse_voice_assets` 0.3.0。Live Pro 是[该提交下内置插件](https://github.com/discourse/discourse/tree/0ff6b3bb682d213489813c50d72b72f587d343aa/plugins/live)的分支版本，并保留其[许可证](../LICENSE.txt)与[版权声明](../COPYRIGHT.md)。
+将 Live Pro 安装为 `plugins/discourse-live-pro`，并与 Discourse 内置的 `plugins/live` 并存。本发行版适配 Discourse 提交 `caa0adc8fb0db8c22c22dd734e8ba3c5aab7ea06`，包含其前端 API 与 `discourse_voice_assets` 0.3.0。Live Pro 是[该提交下内置插件](https://github.com/discourse/discourse/tree/caa0adc8fb0db8c22c22dd734e8ba3c5aab7ea06/plugins/live)的分支版本，并保留其[许可证](../LICENSE.txt)与[版权声明](../COPYRIGHT.md)。
 
 ## Docker 安装
 
@@ -8,7 +8,7 @@
 
 ```yaml
 params:
-  version: 0ff6b3bb682d213489813c50d72b72f587d343aa
+  version: caa0adc8fb0db8c22c22dd734e8ba3c5aab7ea06
 
 hooks:
   after_code:
@@ -36,7 +36,7 @@ Pro 会创建自己的默认房间，并使用独立的数据库表、设置项�
 对比当前宿主提交与新宿主提交之间内置插件的差异：
 
 ```sh
-git -C /path/to/discourse diff 0ff6b3bb682d213489813c50d72b72f587d343aa NEW_HOST_COMMIT -- plugins/live
+git -C /path/to/discourse diff caa0adc8fb0db8c22c22dd734e8ba3c5aab7ea06 NEW_HOST_COMMIT -- plugins/live
 ```
 
 将变更移植到对应的 Live Pro 文件中，并将全局的 Ruby、Ember、存储键和路由标识符转换为 Pro 命名空间。上游迁移文件保留在内置插件中；仅当 Pro 自身的表结构需要变更时才编写 Pro 迁移。检查宿主变更是否影响前端 API、插件注册表以及媒体资源 gem，待测试通过这一新组合后再更新固定的版本哈希。
@@ -49,13 +49,7 @@ git -C /path/to/discourse diff 0ff6b3bb682d213489813c50d72b72f587d343aa NEW_HOST
 RAILS_ENV=test LOAD_PLUGINS=1 bin/rake db:migrate
 RAILS_ENV=test LOAD_PLUGINS=1 bin/rake assets:precompile:build
 bin/rspec plugins/discourse-live-pro/spec --exclude-pattern 'plugins/discourse-live-pro/spec/system/**/*_spec.rb'
-CI=1 bin/rspec \
-  plugins/discourse-live-pro/spec/system/admin_live_pro_rooms_spec.rb \
-  plugins/discourse-live-pro/spec/system/live_pro_chat_sidebar_spec.rb \
-  plugins/discourse-live-pro/spec/system/live_pro_room_chat_panel_spec.rb \
-  plugins/discourse-live-pro/spec/system/live_pro_coexistence_spec.rb \
-  plugins/discourse-live-pro/spec/system/live_pro_join_muted_spec.rb \
-  plugins/discourse-live-pro/spec/system/live_pro_admin_navigation_spec.rb
+bin/rspec plugins/discourse-live-pro/spec/system
 
 # 启动 QUnit 的 Rails 服务器前先构建前端包。
 RAILS_ENV=test LOAD_PLUGINS=1 script/assemble_ember_build.rb
@@ -65,6 +59,6 @@ QUNIT_REUSE_BUILD=1 bin/qunit --standalone --target discourse-live-pro
 加入测试使用合成麦克风与真实的点对点 WebRTC 连接。如需验证 SFU 部署，还应针对一个临时 LiveKit 服务器运行双浏览器测试：
 
 ```sh
-CI=1 LIVE_PRO_LIVEKIT_TEST_URL=ws://localhost:7880 bin/rspec \
+LIVE_PRO_LIVEKIT_TEST_URL=ws://localhost:7880 bin/rspec \
   plugins/discourse-live-pro/spec/system/live_pro_livekit_spec.rb
 ```

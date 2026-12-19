@@ -70,14 +70,18 @@ export default class LiveRoomHeader extends Component {
 
   get participantCountLabel() {
     const participants = this.args.room.active_participants || [];
-    const count = participants.length;
-    if (!count) {
-      return null;
-    }
+    const reconnecting = participants.filter(
+      (participant) => participant.reconnecting
+    ).length;
+    const present = participants.length - reconnecting;
+    const parts = [];
+
     if (this.args.room.room_type === "stage") {
-      const speakers = participants.filter((p) => isStageSpeaker(p)).length;
-      const listeners = count - speakers;
-      const parts = [];
+      const speakers = participants.filter(
+        (participant) =>
+          !participant.reconnecting && isStageSpeaker(participant)
+      ).length;
+      const listeners = present - speakers;
       if (speakers > 0) {
         parts.push(
           i18n("live_pro.room_page.stage_speaker_count", { count: speakers })
@@ -88,9 +92,22 @@ export default class LiveRoomHeader extends Component {
           i18n("live_pro.room_page.stage_listener_count", { count: listeners })
         );
       }
-      return parts.join(" · ");
     }
-    return i18n("live_pro.room_page.participant_count", { count });
+
+    if (this.args.room.room_type !== "stage" && present > 0) {
+      parts.push(i18n("live_pro.room_page.participant_count", { count: present }));
+    }
+
+    // A member the server lost contact with may still be receiving the room's
+    // media, so they stay counted here even though they are not confirmed
+    // present.
+    if (reconnecting > 0) {
+      parts.push(
+        i18n("live_pro.room_page.reconnecting_count", { count: reconnecting })
+      );
+    }
+
+    return parts.length ? parts.join(" · ") : null;
   }
 
   @action

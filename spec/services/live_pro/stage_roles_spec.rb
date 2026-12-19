@@ -170,6 +170,36 @@ RSpec.describe LivePro::StageRoles do
     end
   end
 
+  describe "demoting a reconnecting speaker" do
+    it "re-broadcasts the roster so listeners see the new role" do
+      LivePro::ParticipantTracker.pin_transport!(room.id, "mesh")
+      LivePro::ParticipantTracker.add(room.id, owner.id)
+      LivePro::ParticipantTracker.add(room.id, listener.id)
+      LivePro::ParticipantTracker.update_metadata(room.id, listener.id, { role: "speaker" })
+      LivePro::ParticipantTracker.add_session_speaker(room.id, listener.id)
+      LivePro::ParticipantTracker.create_participant_session!(room.id, listener.id)
+      LivePro::ParticipantTracker.expire_presence(room.id, listener.id)
+
+      messages =
+        MessageBus.track_publish(LivePro.room_channel(room.id)) do
+          described_class.assign_role!(room, listener, role: LivePro::RoomMembership::ROLE_PARTICIPANT)
+        end
+
+      roster = messages.map(&:data).find { |data| data[:type] == "participants" }
+      entry = roster[:participants].find { |participant| participant[:id] == listener.id }
+      expect(entry).to include(reconnecting: true, role: "participant")
+    end
+
+    it "leaves the roster alone for someone who already left" do
+      messages =
+        MessageBus.track_publish(LivePro.room_channel(room.id)) do
+          described_class.assign_role!(room, listener, role: LivePro::RoomMembership::ROLE_PARTICIPANT)
+        end
+
+      expect(messages.map(&:data).pluck(:type)).not_to include("participants")
+    end
+  end
+
   describe ".step_down!" do
     it "reverts a session-only speaker and resets their media state" do
       described_class.grant_session_speaker!(room, listener)

@@ -11,6 +11,7 @@ RSpec.describe "Live Pro admin navigation" do
     settings = PageObjects::Pages::AdminSiteSettings.new
     expect(settings.bool_setting_checkbox("live_pro_enabled")).not_to be_checked
     settings.toggle_bool_setting("live_pro_enabled")
+    expect(settings.find_setting("live_pro_enabled")).to have_no_css(".setting-controls__ok")
 
     page.refresh
     expect(settings.bool_setting_checkbox("live_pro_enabled")).to be_checked

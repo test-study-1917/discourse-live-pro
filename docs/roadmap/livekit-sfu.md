@@ -143,7 +143,7 @@ end
 
 ### 新增：`lib/live/livekit/room_service_client.rb`（约 60 行）
 
-使用短期 `roomAdmin` JWT Bearer 认证，通过核心 HTTP 惯例（`FinalDestination`/Excon）向 `/twirp/livekit.RoomService/*` 发送 Twirp-JSON POST 请求（`RemoveParticipant`、`UpdateParticipant`、`DeleteRoom`）。超时设为 2 秒并始终捕获异常：LiveKit 服务宕机绝不能导致 Discourse 请求失败。所有失败日志均以 `[live-livekit]` 为前缀。
+通过 `FinalDestination::HTTP` 向 `/twirp/livekit.RoomService/*` 发送 Twirp-JSON POST 请求（`RemoveParticipant`、`UpdateParticipant`、`DeleteRoom`），使用短期 `roomAdmin` JWT Bearer 认证。RoomService 的总超时为 2 秒。请求失败时记录带 `[live-pro-livekit]` 前缀的日志，不中断触发它的 Discourse 请求。
 
 ### 管理后台：应急“结束实时通话”
 

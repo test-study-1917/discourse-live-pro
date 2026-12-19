@@ -5,8 +5,7 @@ require "tmpdir"
 require_relative "../support/live_pro_fake_media"
 
 # Uses two independent Chromium sessions and native RTCPeerConnection/DataChannel.
-# Only microphone/camera acquisition is faked. CI=1 avoids core's fixed local
-# remote-debugging-port, which otherwise prevents launching the second browser.
+# Only microphone/camera acquisition is faked.
 # Core blocks DNS by default; allow only local mDNS ICE host candidates so the
 # two browser processes can connect without relying on external STUN/TURN.
 describe "Live mesh file transfers", allow_network: ["*.local"] do
@@ -476,14 +475,12 @@ describe "Live mesh file transfers", allow_network: ["*.local"] do
     id = using_session(:alice) { send_file("disconnect.dat", [1, 2, 3]) }
     using_session(:bob) do
       expect_status(id, "pending")
-      toggle = find(".live-pro-file-transfers__toggle")
-      expect(toggle["aria-expanded"]).to eq("true")
-      expect(toggle["aria-controls"]).to eq("live-pro-file-transfers-list")
-      toggle.click
-      expect(toggle["aria-expanded"]).to eq("false")
+      toggle = ".live-pro-file-transfers__toggle[aria-controls='live-pro-file-transfers-list']"
+      find("#{toggle}[aria-expanded='true']").click
+      expect(page).to have_css("#{toggle}[aria-expanded='false']")
       expect(page).to have_no_css("#live-pro-file-transfers-list [data-transfer-id='#{id}']")
-      toggle.click
-      expect(toggle["aria-expanded"]).to eq("true")
+      find(toggle).click
+      expect(page).to have_css("#{toggle}[aria-expanded='true']")
       expect(page).to have_css("#live-pro-file-transfers-list [data-transfer-id='#{id}']")
       expect_no_opfs_files(existing_paths)
       click_button(I18n.t("js.live_pro.room.leave"))

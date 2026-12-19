@@ -370,9 +370,13 @@ module LivePro
 
     def start_recording
       guardian.ensure_can_manage_live_pro_room!(@room)
-      render json: { recording: LivePro::RecordingManager.start!(@room, current_user) }
-    rescue LivePro::RecordingManager::Error => e
-      render_json_error(e.message, status: 422)
+      room = @room
+      user = current_user
+      hijack do
+        render json: { recording: LivePro::RecordingManager.start!(room, user) }
+      rescue LivePro::RecordingManager::Error => e
+        render_json_error(e.message, status: 422)
+      end
     end
 
     def stop_recording
@@ -471,15 +475,8 @@ module LivePro
 
     def participants
       guardian.ensure_can_join_live_pro_room!(@room)
-      render json: {
-               participants:
-                 LivePro::RoomBroadcaster.participant_entries(
-                   @room,
-                   LivePro::ParticipantTracker.list(@room.id),
-                   guardian: guardian,
-                   metadata: LivePro::ParticipantTracker.get_all_metadata(@room.id),
-                 ),
-             }
+      participants, _resuming_ids = LivePro::RoomBroadcaster.roster(@room, guardian: guardian)
+      render json: { participants: participants }
     end
 
     def state

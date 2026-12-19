@@ -16,4 +16,24 @@ RSpec.describe CurrentUserSerializer do
     SiteSetting.live_pro_enabled = false
     expect(permission).to be_nil # Plugin fields are omitted when Live is disabled.
   end
+
+  describe "#live_pro_can_start_call" do
+    def can_start_call
+      described_class.new(user, scope: user.guardian, root: false).as_json[:live_pro_can_start_call]
+    end
+
+    it "serializes false by default, true when allowed, and nil when Live is disabled" do
+      expect(can_start_call).to eq(false)
+
+      SiteSetting.live_pro_allowed_groups = Group::AUTO_GROUPS[:logged_in_users]
+      SiteSetting.live_pro_direct_calls_allowed_groups = Group::AUTO_GROUPS[:logged_in_users]
+      expect(can_start_call).to eq(true)
+
+      SiteSetting.live_pro_allowed_groups = Group::AUTO_GROUPS[:staff]
+      expect(can_start_call).to eq(false)
+
+      SiteSetting.live_pro_enabled = false
+      expect(can_start_call).to be_nil
+    end
+  end
 end

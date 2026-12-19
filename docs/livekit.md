@@ -141,8 +141,6 @@ LIVE_PRO_LIVEKIT_TEST_URL=ws://localhost:7880 \
   bin/rspec plugins/discourse-live-pro/spec/system/live_pro_livekit_spec.rb
 ```
 
-（在开发机上运行请加上 `CI=1`：在 CI 环境之外，Discourse 核心会把每个测试浏览器固定到同一个远程调试端口，这会破坏任何需要启动第二个浏览器会话的系统测试——包括本测试。）
-
 该测试会通过 SFU 驱动一场双浏览器摄像头通话，并复用与 Mesh 测试相同的模拟媒体工具——这也验证了模拟源完全满足 LiveKit SDK 的要求（插件自行采集媒体流并将现成的轨道交给 SDK；SDK 绝不会调用 `getUserMedia`）。
 
 出于同样原因，[本地模拟参与者工具](./local-fake-participants.md)无需任何修改即可直接用于通过 LiveKit 路由的房间。

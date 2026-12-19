@@ -3,10 +3,10 @@ zh_CN:
     live_pro:
       command_center:
         group: "Live Pro 房间"
-        room_subtitle: "语音房间"
-        stage_subtitle: "舞台房间"
-        connected: "已连接"
+        active_call_group: "Live Pro 通话"
+        call_user: "使用 Live Pro 呼叫 @%{username}"
         create_room: "创建 Live Pro 房间"
+        decline_stage_invitation: "拒绝上台邀请"
       call:
         call_user: "使用 Live Pro 呼叫 %{username}"
       sidebar:
@@ -15,6 +15,12 @@ zh_CN:
         empty: "暂无实时房间。"
       room:
         join: "加入实时房间"
+        reconnecting: "正在重连"
+        mic_on: "静音麦克风"
+        mic_off: "取消麦克风静音"
+        deafen_on: "关闭收听"
+        deafen_off: "恢复收听"
+        widget_mode: "画中画"
         mic_publish_failed: "房间未收到麦克风音频，请再次取消静音。"
         leave: "离开房间"
         info: "房间信息"
@@ -36,6 +42,27 @@ zh_CN:
         more: "更多选项"
         audio_options: "语音选项"
         video_options: "视频选项"
+      room_page:
+        participant_count:
+          other: "%{count} 人在房间内"
+        reconnecting_count:
+          other: "%{count} 人正在重连"
+        stage_speaker_count:
+          other: "%{count} 人在台上"
+        stage_listener_count:
+          other: "%{count} 人在收听"
+      participant:
+        status_reconnecting: "正在重连"
+      stage:
+        step_down: "回到听众席"
+        join_stage: "上台发言"
+        raise_hand: "举手"
+        lower_hand: "放下手"
+      video:
+        camera_on: "打开摄像头"
+        camera_off: "关闭摄像头"
+        screen_share_start: "共享屏幕"
+        screen_share_stop: "停止共享屏幕"
       ptt:
         enable: "按键通话"
         disable: "关闭按键通话"

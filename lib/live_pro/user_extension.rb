@@ -11,5 +11,3 @@ module LivePro
     end
   end
 end
-
-::User.include LivePro::UserExtension

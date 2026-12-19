@@ -112,7 +112,10 @@ after_initialize do
 
   Discourse::Application.routes.append { mount ::LivePro::Engine, at: "/live-pro" }
 
-  Guardian.prepend LivePro::GuardianExtension
+  reloadable_patch do
+    Guardian.prepend LivePro::GuardianExtension
+    User.include LivePro::UserExtension
+  end
 
   register_reviewable_type ReviewableLiveProUser
   # Discourse's notification enum reserves 1000 for bundled Live.
@@ -144,12 +147,14 @@ after_initialize do
   register_hashtag_type_priority_for_context("live-pro-room", "topic-composer", 4)
   refresh_chat_hashtag_configurations
 
-  Oneboxer.register_local_handler("live_pro/page") do |url, route|
-    LivePro::OneboxHandler.handle(url, route)
-  end
+  reloadable_patch do
+    Oneboxer.register_local_handler("live_pro/page") do |url, route|
+      LivePro::OneboxHandler.handle(url, route)
+    end
 
-  InlineOneboxer.register_local_handler("live_pro/page") do |url, route|
-    LivePro::InlineOneboxHandler.handle(url, route)
+    InlineOneboxer.register_local_handler("live_pro/page") do |url, route|
+      LivePro::InlineOneboxHandler.handle(url, route)
+    end
   end
 
   # Gates the user-card call button: the viewer needs the direct-call
@@ -163,6 +168,7 @@ after_initialize do
   ) { scope.can_call_live_pro_user?(object) }
 
   add_to_serializer(:current_user, :live_pro_can_send_files) { scope.can_send_live_pro_file? }
+  add_to_serializer(:current_user, :live_pro_can_start_call) { scope.can_start_live_pro_call? }
 
   add_to_serializer(:site, :live_pro_file_transfers_available) do
     SiteSetting.live_pro_enabled? && SiteSetting.live_pro_file_transfer_allowed_groups_map.present?

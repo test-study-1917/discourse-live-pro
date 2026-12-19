@@ -38,7 +38,7 @@ Live Pro 为 Discourse 增加了轻量级 WebRTC 实时房间功能，无需通�
 2. 客户端每 10 秒通过 `POST /live-pro/rooms/:id/heartbeat` 刷新一次在线状态（TTL 为 30 秒），此过程不会重复广播参与者列表。
 3. 在 Mesh 通话中，收到广播的参与者会建立 `RTCPeerConnection` 对象（仅用户 ID 较小的一方发送 offer 以避免信令冲突 glare），并通过 `POST /live-pro/rooms/:id/signal` 转发 SDP/ICE 负载。在 LiveKit 通话中，客户端则改为与 SFU 建立单一连接并在其中发布/订阅流；`signal` 接口会拒绝来自此类房间的负载。
 4. 音频直接在对等端之间传输（或经由站点自建的 LiveKit 服务器转发）；Discourse 仅传输 JSON 信令事件。
-5. 随着 MessageBus 通知到达，侧边栏头像和房间页面会自动更新——两种传输模式下的花名册均由 Redis 在线状态驱动，绝不依赖媒体状态。
+5. 侧边栏和房间页通过 MessageBus 更新成员名单。两种传输模式都以 Redis 在线状态为准。Mesh 通话中，成员心跳过期后仍可能收到媒体流，因此只要会话还能恢复，名单就会保留该成员并标注“正在重连”。客户端保留已有连接，不主动向重连中的成员新建连接。
 
 ## 房间聊天
 

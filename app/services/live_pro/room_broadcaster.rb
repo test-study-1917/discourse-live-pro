@@ -61,23 +61,54 @@ module LivePro
     # exchange media directly, so a receiver decides whether to play a video
     # or screen-audio track from this, not from its own rights. Every roster
     # a client can seed from goes through here so none of them lacks them.
-    def self.participant_entries(room, users, guardian:, metadata:)
+    # Members the server has lost contact with but who can still resume are
+    # flagged, so a roster never hides someone whose mesh media keeps flowing.
+    def self.participant_entries(room, users, guardian:, metadata:, reconnecting_ids: [])
       entitlements = LivePro::MediaEntitlements.for_users(room, users)
       file_sender_ids = LivePro::FileTransferEntitlements.for_users(users)
+      reconnecting_ids = reconnecting_ids.to_set
 
       users.map do |user|
-        BasicUserSerializer
-          .new(user, scope: guardian, root: false)
-          .as_json
-          .merge(metadata[user.id] || {})
-          .merge(entitlements[user.id] || LivePro::MediaEntitlements::NONE)
-          .merge(
-            can_send_files: file_sender_ids.include?(user.id),
-            # Receivers apply the sender's upload extension list, which is
-            # wider for staff.
-            can_send_staff_file_types: file_sender_ids.include?(user.id) && user.staff?,
-          )
+        reconnecting = reconnecting_ids.include?(user.id)
+        user_metadata = metadata[user.id] || {}
+        # Role changes skip members who aren't present, so their stored role
+        # can be stale; clients gate stage media on it.
+        if reconnecting
+          user_metadata =
+            LivePro::StageRoles.reconcile_resumed_metadata!(room, user, user_metadata.dup)
+        end
+
+        entry =
+          BasicUserSerializer
+            .new(user, scope: guardian, root: false)
+            .as_json
+            .merge(user_metadata)
+            .merge(entitlements[user.id] || LivePro::MediaEntitlements::NONE)
+            .merge(
+              can_send_files: file_sender_ids.include?(user.id),
+              # Receivers apply the sender's upload extension list, which is
+              # wider for staff.
+              can_send_staff_file_types: file_sender_ids.include?(user.id) && user.staff?,
+            )
+        entry[:reconnecting] = true if reconnecting
+        entry
       end
+    end
+
+    # The roster a room publishes plus its resuming ids, so one Redis read
+    # serves both payload fields.
+    def self.roster(room, guardian:)
+      roster = LivePro::ParticipantTracker.roster(room.id)
+      entries =
+        participant_entries(
+          room,
+          roster.users,
+          guardian: guardian,
+          metadata: LivePro::ParticipantTracker.get_all_metadata(room.id),
+          reconnecting_ids: roster.reconnecting_ids,
+        )
+
+      [entries, roster.resuming_ids]
     end
 
     def initialize(room)
@@ -85,17 +116,12 @@ module LivePro
     end
 
     def publish_participants(fingerprint: nil)
+      participants, resuming_ids = self.class.roster(room, guardian: Guardian.new(nil))
       payload = {
         type: "participants",
         room_id: room.id,
-        participants:
-          self.class.participant_entries(
-            room,
-            LivePro::ParticipantTracker.list(room.id),
-            guardian: Guardian.new(nil),
-            metadata: LivePro::ParticipantTracker.get_all_metadata(room.id),
-          ),
-        resuming_ids: LivePro::ParticipantTracker.resuming_user_ids(room.id),
+        participants: participants,
+        resuming_ids: resuming_ids,
       }
 
       MessageBus.publish(LivePro.room_channel(room.id), payload, **room_message_bus_targets)
