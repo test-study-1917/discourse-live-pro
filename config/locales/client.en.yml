@@ -151,6 +151,7 @@ en:
         empty_title: "No chat yet"
         empty_body: "Send a message to get the conversation started."
         composer_placeholder: "Message the room…"
+        export: "Export chat history (CSV)"
         open_in_chat: "Open in chat"
         back_to_live_pro_room: "Back to live room"
       video:

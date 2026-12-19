@@ -3,8 +3,10 @@ import { action } from "@ember/object";
 import { service } from "@ember/service";
 import { ajax } from "discourse/lib/ajax";
 import { bind } from "discourse/lib/decorators";
+import getURL from "discourse/lib/get-url";
 import DAsyncContent from "discourse/ui-kit/d-async-content";
 import DButton from "discourse/ui-kit/d-button";
+import dIcon from "discourse/ui-kit/helpers/d-icon";
 import { i18n } from "discourse-i18n";
 
 // Which room (if any) a thread came from is immutable once the thread is
@@ -46,6 +48,10 @@ export default class LiveBackToLiveRoomButton extends Component {
     );
   }
 
+  get exportUrl() {
+    return getURL(`/live-pro/chat_threads/${this.thread.id}/export.csv`);
+  }
+
   @bind
   loadRoom(threadId) {
     return roomForThread(threadId);
@@ -71,6 +77,15 @@ export default class LiveBackToLiveRoomButton extends Component {
         <:loading></:loading>
         <:content as |room|>
           {{#if room}}
+            {{#if room.can_export}}
+              <a
+                aria-label={{i18n "live_pro.chat.export"}}
+                class="btn btn-transparent no-text live-pro-chat__export"
+                download
+                href={{this.exportUrl}}
+                title={{i18n "live_pro.chat.export"}}
+              >{{dIcon "download"}}</a>
+            {{/if}}
             <DButton
               class="btn-transparent no-text c-navbar__back-to-live-pro-room"
               @action={{fn this.openRoom room}}

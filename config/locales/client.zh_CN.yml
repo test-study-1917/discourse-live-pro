@@ -1,6 +1,10 @@
 zh_CN:
   js:
     live_pro:
+      chat:
+        export: "导出聊天记录（CSV）"
+        open_in_chat: "在聊天中打开"
+        back_to_live_pro_room: "返回语音房"
       command_center:
         group: "Live Pro 房间"
         active_call_group: "Live Pro 通话"

@@ -102,6 +102,7 @@ register_asset "stylesheets/common/live-pro-admin.scss", :admin
 add_admin_route "live_pro.admin.title", "discourse-live-pro", use_new_show_route: true
 
 require_relative "lib/live_pro"
+require_relative "lib/live_pro/hidden_chat_channels"
 
 after_initialize do
   register_stat("live_pro_users", expose_via_api: true) { LivePro::Statistics.about_users }
@@ -115,6 +116,20 @@ after_initialize do
   reloadable_patch do
     Guardian.prepend LivePro::GuardianExtension
     User.include LivePro::UserExtension
+  end
+
+  if defined?(::Chat)
+    register_modifier(:chat_channel_fetcher_category_channels_query) do |relation, guardian|
+      ids = guardian.hidden_live_pro_channel_ids
+      ids.empty? ? relation : relation.where.not(chat_channels: { id: ids })
+    end
+
+    reloadable_patch do
+      Chat::ChannelSerializer.prepend LivePro::HiddenChatChannels::ChannelSerializer
+      Chat::Notifier.prepend LivePro::HiddenChatChannels::Notifier
+      Jobs::Chat::NotifyWatching.prepend LivePro::HiddenChatChannels::Watching
+      UserNotifications.prepend LivePro::HiddenChatChannels::Summary
+    end
   end
 
   register_reviewable_type ReviewableLiveProUser
@@ -169,6 +184,10 @@ after_initialize do
 
   add_to_serializer(:current_user, :live_pro_can_send_files) { scope.can_send_live_pro_file? }
   add_to_serializer(:current_user, :live_pro_can_start_call) { scope.can_start_live_pro_call? }
+
+  add_to_serializer(:site, :live_pro_hidden_chat_enabled) do
+    LivePro::HiddenChatChannels.ids.present?
+  end
 
   add_to_serializer(:site, :live_pro_file_transfers_available) do
     SiteSetting.live_pro_enabled? && SiteSetting.live_pro_file_transfer_allowed_groups_map.present?

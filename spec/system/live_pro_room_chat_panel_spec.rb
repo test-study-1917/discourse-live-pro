@@ -57,6 +57,48 @@ describe "Live room chat panel" do
     end
   end
 
+  it "keeps followed hidden channels out of Chat after posting from a room" do
+    SiteSetting.live_pro_hidden_chat_channels = channel.id.to_s
+    visit("/live-pro/r/#{room.slug}?chat=true")
+    click_button(I18n.t("js.live_pro.room.join"))
+    wait_for_animation(find(".chat-side-panel"))
+    chat_panel.compose("in the room").send_message
+    expect(chat_panel).to have_thread
+    chat_panel.compose("native reply").send_message
+    expect(chat_panel).to have_message("native reply")
+    expect(page).to have_no_css(".live-pro-chat__open-in-chat, .chat-composer__broadcast-option")
+    expect(page).to have_no_css(".sidebar-section-link.channel-#{channel.id}")
+    try_until_success do
+      expect(channel.chat_messages.order(:id).last.message).to eq("native reply")
+    end
+
+    find(".live-pro-room-page__leave").click
+    visit(channel.threads.first.relative_url)
+    expect(page).to have_current_path("/live-pro/r/#{room.slug}", ignore_query: true)
+    expect(page).to have_button(I18n.t("js.live_pro.room.join"))
+    expect(page).to have_no_css(".sidebar-section-link.channel-#{channel.id}")
+  end
+
+  it "opens the hidden thread on mobile without offering a link out to Chat", mobile: true do
+    channel.remove(user)
+    SiteSetting.live_pro_hidden_chat_channels = channel.id.to_s
+    LivePro::ChatSession.post_message!(room, admin, "mobile conversation")
+    visit("/live-pro/r/#{room.slug}?chat=true")
+    click_button(I18n.t("js.live_pro.room.join"))
+    expect(chat_panel).to have_message("mobile conversation")
+    expect(page).to have_no_css(".live-pro-chat__open-in-chat, .chat-composer__broadcast-option")
+  end
+
+  it "shows the export action to a designated manager in the native thread" do
+    SiteSetting.live_pro_hidden_chat_channels = channel.id.to_s
+    SiteSetting.live_pro_hidden_chat_manager_groups = Fabricate(:group, users: [user]).id.to_s
+    state = LivePro::ChatSession.post_message!(room, admin, "meeting notes")
+    visit(Chat::Thread.find(state[:thread_id]).relative_url)
+    expect(page).to have_css(
+      ".live-pro-chat__export[href='/live-pro/chat_threads/#{state[:thread_id]}/export.csv']",
+    )
+  end
+
   it "opens the chat panel by default after joining a stage room" do
     stage_room =
       Fabricate(

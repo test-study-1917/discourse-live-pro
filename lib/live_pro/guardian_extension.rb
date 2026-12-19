@@ -2,6 +2,27 @@
 
 module LivePro
   module GuardianExtension
+    def live_pro_hidden_chat_manager?
+      is_admin? ||
+        (authenticated? && in_any_groups?(SiteSetting.live_pro_hidden_chat_manager_groups_map))
+    end
+
+    def hidden_live_pro_channel_ids
+      ids = LivePro::HiddenChatChannels.ids
+      return [] if ids.empty? || live_pro_hidden_chat_manager?
+      ids
+    end
+
+    # Chat's category-wide moderation would also grant access to unrelated channels.
+    def can_delete_chat?(message, chatable)
+      return true if super
+      return false if LivePro::HiddenChatChannels.ids.exclude?(message.chat_channel_id)
+      return false unless live_pro_hidden_chat_manager? && message.user_id != user.id
+
+      !user.silenced? && can_modify_channel_message?(message.chat_channel) &&
+        can_join_chat_channel?(message.chat_channel)
+    end
+
     # Access means participating — joining rooms, calling, appearing in
     # rosters — so it always requires authentication. Anonymous visitors are
     # served read-only through live_pro_public_access? instead.

@@ -234,3 +234,23 @@ plugins:
   live_pro_chat_enabled:
     default: true
     client: true
+  live_pro_hidden_chat_channels:
+    type: list
+    list_type: compact
+    enum: "LivePro::HiddenChatChannels"
+    default: ""
+    allow_any: false
+    refresh: true
+    depends_on:
+      - live_pro_enabled
+      - live_pro_chat_enabled
+  live_pro_hidden_chat_manager_groups:
+    type: group_list
+    list_type: compact
+    default: ""
+    allow_any: false
+    refresh: true
+    disallowed_groups: "0|4|5"
+    depends_on:
+      - live_pro_enabled
+      - live_pro_chat_enabled

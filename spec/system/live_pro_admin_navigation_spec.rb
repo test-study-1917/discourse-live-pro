@@ -19,6 +19,21 @@ RSpec.describe "Live Pro admin navigation" do
     expect(page).to have_css(".admin-plugin-config-page__top-nav-item", count: 4)
   end
 
+  it "allows an administrator to select a threaded channel by name" do
+    SiteSetting.live_pro_enabled = true
+    SiteSetting.chat_enabled = true
+    channel = Fabricate(:chat_channel, threading_enabled: true)
+    visit("/admin/plugins/discourse-live-pro/settings")
+    settings = PageObjects::Pages::AdminSiteSettings.new
+    setting = "live_pro_hidden_chat_channels"
+    settings.select_list_values(setting, [channel.id.to_s])
+    settings.save_setting(setting)
+    try_until_success { expect(SiteSetting.live_pro_hidden_chat_channels).to eq(channel.id.to_s) }
+    page.refresh
+    expect(settings.find_setting(setting)).to have_text(channel.title)
+    expect(settings.find_setting("live_pro_hidden_chat_manager_groups")).to be_visible
+  end
+
   it "highlights only the current configuration tab" do
     SiteSetting.live_pro_enabled = true
     visit("/admin/plugins/discourse-live-pro/settings")

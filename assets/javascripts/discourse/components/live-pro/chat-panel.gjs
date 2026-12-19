@@ -67,8 +67,12 @@ export default class LiveChatPanel extends Component {
     return this.args.room;
   }
 
+  get hiddenChannel() {
+    return this.channel?.meta?.live_pro_hidden;
+  }
+
   get canOpenInChat() {
-    return !!this.thread || this.directCallChat;
+    return this.directCallChat || (!!this.thread && !this.hiddenChannel);
   }
 
   get directCallChat() {
@@ -198,7 +202,11 @@ export default class LiveChatPanel extends Component {
   <template>
     <section
       aria-label={{i18n "live_pro.chat.title"}}
-      class={{dConcatClass "live-pro-chat" (if this.unavailable "is-unavailable")}}
+      class={{dConcatClass
+        "live-pro-chat"
+        (if this.unavailable "is-unavailable")
+        (if this.hiddenChannel "live-pro-chat--hidden-channel")
+      }}
       {{didInsert this.loadSession}}
     >
       {{#if ChatNavbar}}

@@ -51,6 +51,13 @@
     }
   }
 
+  &--hidden-channel {
+    .chat-composer__broadcast-option,
+    .chat-message-info__broadcast {
+      display: none;
+    }
+  }
+
   &__pending {
     display: flex;
     flex: 1;
