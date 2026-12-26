@@ -20,6 +20,23 @@ import {
   trackVideoAspect,
 } from "../../lib/live-pro/video-grid-layout.js";
 import LiveParticipantSidebarContextMenu from "../live-pro-participant-sidebar-context-menu.gjs";
+import LiveScreenViewer from "./screen-viewer.gjs";
+
+const VideoFeed = <template>
+  <video
+    autoplay
+    class="live-pro-video-tile__video"
+    muted
+    playsinline
+    {{didInsert (fn @tile.liveProWebrtc.attachVideoStream @tile.stream)}}
+    {{didUpdate
+      (fn @tile.liveProWebrtc.attachVideoStream @tile.stream)
+      @tile.stream
+      @tile.liveProWebrtc.remoteStreamsRevision
+    }}
+    {{trackVideoAspect @tile.handleAspect @tile.participant.id}}
+  ></video>
+</template>;
 
 export default class LiveVideoTile extends Component {
   @service menu;
@@ -29,7 +46,6 @@ export default class LiveVideoTile extends Component {
   @tracked aspect = null;
   @tracked isFullscreen = false;
 
-  trackVideoAspect = trackVideoAspect;
   trackFullscreen = trackFullscreen;
 
   get participant() {
@@ -108,7 +124,7 @@ export default class LiveVideoTile extends Component {
   get canFocusShare() {
     return (
       this.args.onFocusShare &&
-      !this.args.isSelf &&
+      (!this.args.isSelf || this.args.room.room_type === "stage") &&
       this.publishingKind === "screen" &&
       this.showVideo &&
       this.canShowMenu
@@ -199,6 +215,7 @@ export default class LiveVideoTile extends Component {
         (if (eq this.publishingKind "screen") "--screen")
         (if this.isPortrait "--portrait")
         (if @isSelf "--self")
+        (if @focused "--focused")
         (if this.isSpeaking "--speaking")
         (if this.participant.reconnecting "--reconnecting")
       }}
@@ -209,19 +226,19 @@ export default class LiveVideoTile extends Component {
       {{on "contextmenu" this.openContextMenu}}
     >
       {{#if this.showVideo}}
-        <video
-          autoplay
-          class="live-pro-video-tile__video"
-          muted
-          playsinline
-          {{didInsert (fn this.liveProWebrtc.attachVideoStream this.stream)}}
-          {{didUpdate
-            (fn this.liveProWebrtc.attachVideoStream this.stream)
-            this.stream
-            this.liveProWebrtc.remoteStreamsRevision
-          }}
-          {{this.trackVideoAspect this.handleAspect this.participant.id}}
-        ></video>
+        {{#if this.canFocusShare}}
+          <LiveScreenViewer
+            @aspect={{this.aspect}}
+            @focused={{@focused}}
+            @onFocusShare={{@onFocusShare}}
+            @participantId={{this.participant.id}}
+            @views={{@shareViews}}
+          >
+            <VideoFeed @tile={{this}} />
+          </LiveScreenViewer>
+        {{else}}
+          <VideoFeed @tile={{this}} />
+        {{/if}}
       {{else}}
         <div class="live-pro-video-tile__avatar">
           <img alt={{this.displayName}} src={{this.avatarSrc}} />
@@ -250,19 +267,6 @@ export default class LiveVideoTile extends Component {
           {{dIcon "display"}}
         {{/if}}
       </div>
-
-      {{#if this.canFocusShare}}
-        <button
-          aria-label={{i18n "live_pro.video.focus_share"}}
-          class="btn live-pro-video-tile__focus-share"
-          title={{i18n "live_pro.video.focus_share"}}
-          type="button"
-          {{on "click" (fn @onFocusShare this.participant.id)}}
-        >
-          {{dIcon "display"}}
-          <span>{{i18n "live_pro.video.focus_share"}}</span>
-        </button>
-      {{/if}}
 
       {{#if this.canShowMenu}}
         <button

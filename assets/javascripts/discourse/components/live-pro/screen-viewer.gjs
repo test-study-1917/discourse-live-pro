@@ -2,74 +2,110 @@ import Component from "@glimmer/component";
 import { tracked } from "@glimmer/tracking";
 import { action } from "@ember/object";
 import { trustHTML } from "@ember/template";
+import DMenu from "discourse/float-kit/components/d-menu";
 import hideApplicationSidebar from "discourse/helpers/hide-application-sidebar";
-import DButton from "discourse/ui-kit/d-button";
+import dIcon from "discourse/ui-kit/helpers/d-icon";
+import { i18n } from "discourse-i18n";
+import { fullscreenElement } from "../../lib/live-pro/fullscreen.js";
 import {
   DEFAULT_TILE_ASPECT,
   trackGridSize,
 } from "../../lib/live-pro/video-grid-layout.js";
-import LiveVideoTile from "./video-tile.gjs";
+
+const FIT = { zoom: 100, x: 0, y: 0 };
 
 export default class LiveScreenViewer extends Component {
-  @tracked zoom = 100;
-  @tracked x = 0;
-  @tracked y = 0;
-  #width = 0;
-  #height = 0;
-  #aspect = DEFAULT_TILE_ASPECT;
+  @tracked width = 0;
+  @tracked height = 0;
   #drag = null;
 
+  get view() {
+    return this.args.views.get(this.args.participantId) ?? FIT;
+  }
+
+  get focusLabel() {
+    return this.args.focused
+      ? i18n("live_pro.video.restore_layout")
+      : i18n("live_pro.video.focus_share");
+  }
+
+  // Preserve the viewed point across layout changes in picture coordinates,
+  // excluding the letterbox bars introduced by object-fit: contain.
+  get picture() {
+    const aspect = this.args.aspect ?? DEFAULT_TILE_ASPECT;
+    const width =
+      Math.min(this.width, this.height * aspect) * (this.view.zoom / 100);
+    return { width, height: width / aspect };
+  }
+
+  get offset() {
+    const { width, height } = this.picture;
+    const limitX = Math.max(0, (width - this.width) / 2);
+    const limitY = Math.max(0, (height - this.height) / 2);
+    return {
+      x: Math.min(limitX, Math.max(-limitX, this.view.x * width)),
+      y: Math.min(limitY, Math.max(-limitY, this.view.y * height)),
+    };
+  }
+
   get transform() {
+    const { x, y } = this.offset;
     return trustHTML(
-      `--share-transform: translate(${this.x}px, ${this.y}px) scale(${this.zoom / 100});`
+      `--share-transform: translate(${x}px, ${y}px) scale(${this.view.zoom / 100});`
     );
   }
 
   @action
   resize(width, height) {
-    this.#width = width;
-    this.#height = height;
-    this.#pan(this.x, this.y);
+    this.width = width;
+    this.height = height;
   }
 
   @action
-  setAspect(_id, aspect) {
-    this.#aspect = aspect ?? DEFAULT_TILE_ASPECT;
-    this.#pan(this.x, this.y);
+  positionMenu(menu) {
+    menu.portalOutletOverrideElement = fullscreenElement();
   }
 
   @action
   changeZoom(delta) {
-    const previous = this.zoom;
-    this.zoom = Math.min(400, Math.max(100, previous + delta));
-    this.#pan((this.x * this.zoom) / previous, (this.y * this.zoom) / previous);
+    const zoom = Math.min(400, Math.max(100, this.view.zoom + delta));
+    if (zoom === 100) {
+      this.resetZoom();
+      return;
+    }
+    this.args.views.set(this.args.participantId, { ...this.view, zoom });
   }
 
   @action
   resetZoom() {
-    this.zoom = 100;
-    this.x = 0;
-    this.y = 0;
+    this.args.views.delete(this.args.participantId);
   }
 
   @action
   startDrag(event) {
-    if (this.zoom === 100 || !event.isPrimary || event.button !== 0) {
+    if (this.view.zoom === 100 || !event.isPrimary || event.button !== 0) {
       return;
     }
     event.currentTarget.setPointerCapture(event.pointerId);
+    const { x, y } = this.offset;
     this.#drag = {
       id: event.pointerId,
-      x: event.clientX - this.x,
-      y: event.clientY - this.y,
+      x: event.clientX - x,
+      y: event.clientY - y,
     };
   }
 
   @action
   drag(event) {
-    if (this.#drag?.id === event.pointerId) {
-      this.#pan(event.clientX - this.#drag.x, event.clientY - this.#drag.y);
+    if (this.#drag?.id !== event.pointerId) {
+      return;
     }
+    const { width, height } = this.picture;
+    this.args.views.set(this.args.participantId, {
+      zoom: this.view.zoom,
+      x: (event.clientX - this.#drag.x) / width,
+      y: (event.clientY - this.#drag.y) / height,
+    });
   }
 
   @action
@@ -77,23 +113,14 @@ export default class LiveScreenViewer extends Component {
     this.#drag = null;
   }
 
-  // The video uses object-fit: contain. Only the picture, not its letterbox
-  // bars, can be dragged past the edge of the viewport.
-  #pan(x, y) {
-    const scale = this.zoom / 100;
-    const width = Math.min(this.#width, this.#height * this.#aspect);
-    const height = width / this.#aspect;
-    const limitX = Math.max(0, (width * scale - this.#width) / 2);
-    const limitY = Math.max(0, (height * scale - this.#height) / 2);
-    this.x = Math.min(limitX, Math.max(-limitX, x));
-    this.y = Math.min(limitY, Math.max(-limitY, y));
-  }
-
   <template>
-    {{hideApplicationSidebar}}
+    {{#if @focused}}
+      {{hideApplicationSidebar}}
+    {{/if}}
     <div class="live-pro-screen-viewer">
       <div
-        class="live-pro-screen-viewer__viewport {{if (gt this.zoom 100) '--zoomed'}}"
+        class="live-pro-screen-viewer__viewport
+          {{if (gt this.view.zoom 100) '--zoomed'}}"
         style={{this.transform}}
         {{trackGridSize this.resize}}
         {{! eslint-disable-next-line ember/template-no-pointer-down-event-binding }}
@@ -101,42 +128,65 @@ export default class LiveScreenViewer extends Component {
         {{on "pointermove" this.drag}}
         {{on "lostpointercapture" this.endDrag}}
       >
-        <LiveVideoTile
-          @onAspect={{this.setAspect}}
-          @participant={{@participant}}
-          @room={{@room}}
-          @showVideo={{true}}
-        />
+        {{yield}}
       </div>
       <div class="live-pro-screen-viewer__tools">
-        <DButton
-          class="btn-transparent live-pro-screen-viewer__zoom-out"
-          @action={{fn this.changeZoom -25}}
-          @ariaLabel="live_pro.video.zoom_out"
-          @disabled={{eq this.zoom 100}}
-          @icon="minus"
-          @title="live_pro.video.zoom_out"
-        />
-        <output>{{this.zoom}}%</output>
-        <DButton
-          class="btn-transparent live-pro-screen-viewer__zoom-in"
-          @action={{fn this.changeZoom 25}}
-          @ariaLabel="live_pro.video.zoom_in"
-          @disabled={{eq this.zoom 400}}
-          @icon="plus"
-          @title="live_pro.video.zoom_in"
-        />
-        <DButton
-          class="btn-transparent live-pro-screen-viewer__reset"
-          @action={{this.resetZoom}}
-          @disabled={{eq this.zoom 100}}
-          @label="live_pro.video.reset_zoom"
-        />
-        <DButton
-          class="btn-default live-pro-screen-viewer__exit"
-          @action={{@onExit}}
-          @label="live_pro.video.restore_layout"
-        />
+        <button
+          aria-label={{this.focusLabel}}
+          class="live-pro-video-tile__focus-share
+            {{if @focused 'live-pro-screen-viewer__exit'}}"
+          title={{this.focusLabel}}
+          type="button"
+          {{on "click" (fn @onFocusShare @participantId)}}
+        >
+          {{dIcon (if @focused "table-cells" "display")}}
+        </button>
+        <DMenu
+          @ariaLabel={{i18n "live_pro.video.zoom"}}
+          @beforeTrigger={{this.positionMenu}}
+          @icon="magnifying-glass"
+          @identifier="live-pro-screen-zoom"
+          @offset={{8}}
+          @placement="bottom-start"
+          @title={{i18n "live_pro.video.zoom"}}
+          @triggerClass={{if (gt this.view.zoom 100) "--zoomed"}}
+        >
+          <:content>
+            <div class="live-pro-screen-viewer__zoom">
+              <button
+                aria-label={{i18n "live_pro.video.zoom_out"}}
+                class="live-pro-screen-viewer__zoom-out"
+                disabled={{eq this.view.zoom 100}}
+                title={{i18n "live_pro.video.zoom_out"}}
+                type="button"
+                {{on "click" (fn this.changeZoom -25)}}
+              >
+                {{dIcon "minus"}}
+              </button>
+              <output>{{this.view.zoom}}%</output>
+              <button
+                aria-label={{i18n "live_pro.video.zoom_in"}}
+                class="live-pro-screen-viewer__zoom-in"
+                disabled={{eq this.view.zoom 400}}
+                title={{i18n "live_pro.video.zoom_in"}}
+                type="button"
+                {{on "click" (fn this.changeZoom 25)}}
+              >
+                {{dIcon "plus"}}
+              </button>
+              <button
+                aria-label={{i18n "live_pro.video.reset_zoom"}}
+                class="live-pro-screen-viewer__reset"
+                disabled={{eq this.view.zoom 100}}
+                title={{i18n "live_pro.video.reset_zoom"}}
+                type="button"
+                {{on "click" this.resetZoom}}
+              >
+                {{dIcon "arrow-rotate-left"}}
+              </button>
+            </div>
+          </:content>
+        </DMenu>
       </div>
     </div>
   </template>

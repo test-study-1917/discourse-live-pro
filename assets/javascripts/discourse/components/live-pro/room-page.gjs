@@ -2,6 +2,7 @@ import Component from "@glimmer/component";
 import { tracked } from "@glimmer/tracking";
 import { action } from "@ember/object";
 import { getOwner } from "@ember/owner";
+import { trackedMap } from "@ember/reactive/collections";
 import didInsert from "@ember/render-modifiers/modifiers/did-insert";
 import didUpdate from "@ember/render-modifiers/modifiers/did-update";
 import { cancel, next, schedule } from "@ember/runloop";
@@ -50,7 +51,6 @@ import LiveReactionOverlay from "./reaction-overlay.gjs";
 import LiveReactionPicker from "./reaction-picker.gjs";
 import LiveRingingTile from "./ringing-tile.gjs";
 import LiveRoomHeader from "./room-header.gjs";
-import LiveScreenViewer from "./screen-viewer.gjs";
 import LiveSpeakQueue from "./speak-queue.gjs";
 import LiveVideoTile from "./video-tile.gjs";
 
@@ -125,6 +125,7 @@ export default class LiveRoomPage extends Component {
   // coarse ticker re-evaluates them so "Calling…" tiles disappear on time.
   @tracked ringingClock = Date.now();
 
+  shareViews = trackedMap();
   gridElement = null;
   trackGridSize = trackGridSize;
   trackFullscreen = trackFullscreen;
@@ -289,11 +290,25 @@ export default class LiveRoomPage extends Component {
     );
   }
 
+  get viewableShares() {
+    if (!this.joined) {
+      return [];
+    }
+    if (this.isStageRoom && this.liveProWebrtc.localVideoKind === "screen") {
+      return this.participants.filter(
+        (participant) =>
+          participant.id === this.currentUser.id ||
+          this.#isSharingScreen(participant)
+      );
+    }
+    return this.remoteScreenSharers;
+  }
+
   get focusedShare() {
-    if (!this.joined || this.focusedShareId === null) {
+    if (this.focusedShareId === null) {
       return null;
     }
-    return this.remoteScreenSharers.find(
+    return this.viewableShares.find(
       (participant) => participant.id === this.focusedShareId
     );
   }
@@ -547,7 +562,16 @@ export default class LiveRoomPage extends Component {
 
   @action
   reconcileSelection() {
-    if (this.focusedShareId !== null && !this.focusedShare) {
+    const sharing = new Set(
+      this.viewableShares.map((participant) => participant.id)
+    );
+    for (const id of this.shareViews.keys()) {
+      if (!sharing.has(id)) {
+        this.shareViews.delete(id);
+      }
+    }
+
+    if (this.focusedShareId !== null && !sharing.has(this.focusedShareId)) {
       this.exitShare();
     }
 
@@ -853,6 +877,7 @@ export default class LiveRoomPage extends Component {
         "live-pro-room-page"
         (if this.chatVisible "--chat-open")
         (if this.focusedShare "--share-only")
+        (if this.viewableShares.length "--has-share")
         (if this.presentationLayout "--presentation")
         (if this.tiledLayout "--tiled")
       }}
@@ -862,6 +887,7 @@ export default class LiveRoomPage extends Component {
         this.reconcileSelection
         this.participants
         this.joined
+        this.liveProWebrtc.localVideoKind
         this.liveProWebrtc.remoteStreamsRevision
       }}
       {{didUpdate
@@ -906,10 +932,14 @@ export default class LiveRoomPage extends Component {
             </div>
           {{/if}}
           {{#if this.focusedShare}}
-            <LiveScreenViewer
-              @onExit={{this.exitShare}}
+            <LiveVideoTile
+              @focused={{true}}
+              @isSelf={{eq this.focusedShare.id this.currentUser.id}}
+              @onFocusShare={{this.exitShare}}
               @participant={{this.focusedShare}}
               @room={{this.room}}
+              @shareViews={{this.shareViews}}
+              @showVideo={{true}}
             />
           {{else if this.tiles.length}}
             {{#if this.presentationLayout}}
@@ -928,6 +958,7 @@ export default class LiveRoomPage extends Component {
                       @onSpotlight={{this.toggleSpotlight}}
                       @participant={{this.presentationTile.participant}}
                       @room={{this.room}}
+                      @shareViews={{this.shareViews}}
                       @showVideo={{this.presentationTile.showVideo}}
                       @spotlighted={{this.presentationTile.spotlighted}}
                     />
@@ -946,6 +977,7 @@ export default class LiveRoomPage extends Component {
                           @onSpotlight={{this.toggleSpotlight}}
                           @participant={{tile.participant}}
                           @room={{this.room}}
+                          @shareViews={{this.shareViews}}
                           @showVideo={{tile.showVideo}}
                           @spotlighted={{tile.spotlighted}}
                         />
@@ -983,6 +1015,7 @@ export default class LiveRoomPage extends Component {
                       @onSpotlight={{this.toggleSpotlight}}
                       @participant={{tile.participant}}
                       @room={{this.room}}
+                      @shareViews={{this.shareViews}}
                       @showVideo={{tile.showVideo}}
                       @spotlighted={{tile.spotlighted}}
                     />
@@ -996,9 +1029,11 @@ export default class LiveRoomPage extends Component {
                     class="live-pro-room-page__pip"
                     @animatesLayout={{true}}
                     @isSelf={{this.pipTile.isSelf}}
+                    @onFocusShare={{this.focusShare}}
                     @onSpotlight={{this.toggleSpotlight}}
                     @participant={{this.pipTile.participant}}
                     @room={{this.room}}
+                    @shareViews={{this.shareViews}}
                     @showVideo={{this.pipTile.showVideo}}
                     @spotlighted={{this.pipTile.spotlighted}}
                   />
@@ -1211,6 +1246,7 @@ export default class LiveRoomPage extends Component {
               <DButton
                 class="btn-danger live-pro-room-page__leave"
                 @action={{this.leaveRoom}}
+                @ariaLabel="live_pro.room.leave"
                 @icon="phone-slash"
                 @label="live_pro.room.leave"
               />

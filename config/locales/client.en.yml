@@ -167,6 +167,7 @@ en:
         room_disabled: "Video was turned off in this room."
         focus_share: "Focus screen"
         restore_layout: "Restore layout"
+        zoom: "Zoom shared screen"
         zoom_in: "Zoom in"
         zoom_out: "Zoom out"
         reset_zoom: "Reset"

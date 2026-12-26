@@ -60,9 +60,12 @@ See the [installation guide](docs/live-pro-maintenance.md) for the `app.yml` sni
 
 ## Video
 
-Hover over another person's shared screen and select **Focus screen** in the top left, or tap it on a touchscreen. The other tiles, audience and sidebar disappear. If the room has chat, it opens beside the screen or below it on a phone in portrait orientation.
+Each shared screen has two independent controls in the top left in both open and stage rooms. Stage presenters can also adjust their own preview.
 
-Use **− / +** to zoom from 100% to 400% and drag to pan. **Reset** fits the whole picture back into the frame. **Restore layout** returns to your previous layout, as does the end of the share. These controls only change your view.
+- **Monitor**: Focus on this screen and hide the other tiles, audience and sidebar. Room chat opens beside or below the screen when available. Select the **grid** icon to restore the layout.
+- **Magnifying glass**: Open the zoom controls. Use **− / +** to zoom from 100% to 400%, drag to pan and select the curved arrow to reset. Click the picture to dismiss the controls.
+
+Zoom and pan stay with each share across layout changes. Ending the focused share restores your layout. These controls only change your view.
 
 When a user's groups allow camera or screen sharing (and the room's own video toggle is on), the room view at `/live-pro/r/<slug>` shows a video grid alongside the usual controls. Audio joins stay sidebar-first and unchanged; video lives on the page.
 

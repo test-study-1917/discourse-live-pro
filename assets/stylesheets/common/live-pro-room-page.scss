@@ -1075,18 +1075,62 @@ body.has-sidebar-page #main-outlet-wrapper:has(.live-pro-room-header) {
     padding: var(--space-2);
     row-gap: var(--space-2);
   }
+}
 
+.live-pro-room-page.--has-share {
   @media (width <= 1000px) {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
 
     &.--chat-open {
-      grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+      grid-template-rows: minmax(0, 1fr) clamp(40%, 18.5rem, 50%);
 
       @media (width >= 640px) and (height <= 550px) {
         grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
         grid-template-rows: minmax(0, 1fr);
       }
+    }
+
+    .live-pro-room-page__stage {
+      padding: var(--space-2);
+      row-gap: var(--space-2);
+    }
+
+    .live-pro-room-page__audience {
+      flex-direction: row;
+      padding: var(--space-1);
+      max-height: 3rem;
+    }
+
+    .live-pro-room-page__audience-header {
+      flex-shrink: 0;
+    }
+
+    .live-pro-room-page__audience-list {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+    }
+
+    .live-pro-room-page__audience-member {
+      flex-shrink: 0;
+    }
+
+    .live-pro-room-page__controls {
+      gap: var(--space-1);
+    }
+
+    .live-pro-room-page__leave {
+      .d-button-label {
+        display: none;
+      }
+
+      .d-icon {
+        margin: 0;
+      }
+    }
+
+    .chat-thread__heading {
+      display: none;
     }
 
     .chat-side-panel {
@@ -1104,18 +1148,12 @@ body.has-sidebar-page #main-outlet-wrapper:has(.live-pro-room-header) {
 }
 
 .live-pro-screen-viewer {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+  position: absolute;
+  inset: 0;
 
   &__viewport {
-    flex: 1;
-    min-height: 0;
+    height: 100%;
     overflow: hidden;
-    border-radius: var(--d-border-radius);
-    background: #111;
     user-select: none;
 
     &.--zoomed {
@@ -1127,43 +1165,117 @@ body.has-sidebar-page #main-outlet-wrapper:has(.live-pro-room-header) {
       }
     }
 
-    .live-pro-video-tile {
-      width: 100%;
-      height: 100%;
-      border-radius: 0;
+    .live-pro-video-tile__video {
+      display: block;
       pointer-events: none;
+      transform: var(--share-transform);
+    }
+  }
 
-      &::after,
-      &__info,
-      &__menu,
-      &__fullscreen {
-        display: none;
+  &__tools,
+  &__zoom {
+    display: flex;
+    align-items: center;
+    padding: 3px;
+    gap: 2px;
+
+    button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 2rem;
+      height: 2rem;
+      padding: 0;
+      border: 0;
+      border-radius: 0.45rem;
+      background: transparent;
+      color: #fff;
+      font-size: 0.9375rem;
+      cursor: pointer;
+
+      .d-icon {
+        color: inherit;
       }
 
-      &__video {
-        display: block;
-        transform: var(--share-transform);
+      &:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+
+      &:enabled:hover,
+      &[aria-expanded="true"] {
+        background: rgb(255 255 255 / 18%);
+        color: #fff;
+      }
+
+      &:focus-visible {
+        outline: 2px solid #fff;
+        outline-offset: -2px;
       }
     }
   }
 
   &__tools {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-1);
+    --d-button-default-icon-color: currentcolor;
+    --d-button-default-icon-color--hover: #fff;
+    position: absolute;
+    inset-block-start: 0.5rem;
+    inset-inline-start: 0.5rem;
+    border-radius: 0.65rem;
+    background: rgb(18 21 28 / 78%);
+    box-shadow: 0 1px 5px rgb(0 0 0 / 18%);
+    backdrop-filter: blur(10px);
+
+    .live-pro-screen-viewer__exit,
+    .--zoomed {
+      color: #a3d5ff;
+    }
+
+    .live-pro-screen-zoom-trigger:is(
+        :hover,
+        :focus-visible,
+        [aria-expanded="true"]
+      )
+      .d-icon {
+      color: #fff;
+    }
+
+    :fullscreen & .live-pro-video-tile__focus-share {
+      display: none;
+    }
+  }
+
+  &__zoom {
+    color: #fff;
 
     output {
-      min-width: 4ch;
+      min-width: 5ch;
+      font-size: 0.875rem;
       font-variant-numeric: tabular-nums;
       text-align: center;
     }
   }
 
-  &__exit {
-    margin-inline-start: var(--space-2);
+  &__reset {
+    margin-inline-start: 0.375rem;
+    position: relative;
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset-inline-start: -0.25rem;
+      height: 1rem;
+      width: 1px;
+      background: rgb(255 255 255 / 35%);
+    }
   }
+}
+
+.live-pro-screen-zoom-content .fk-d-menu__inner-content {
+  background: rgb(18 21 28 / 94%);
+  border: 1px solid rgb(255 255 255 / 15%);
+  border-radius: 0.65rem;
+  box-shadow: 0 3px 12px rgb(0 0 0 / 20%);
 }
 
 .live-pro-video-tile {
@@ -1230,28 +1342,16 @@ body.has-sidebar-page #main-outlet-wrapper:has(.live-pro-room-header) {
     object-fit: cover;
   }
 
-  &__focus-share {
-    position: absolute;
-    inset-block-start: 0.35em;
-    inset-inline-start: 0.35em;
-    background: rgb(0 0 0 / 65%);
-    color: #fff;
+  &.--focused {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    border-radius: var(--d-border-radius);
 
-    .d-icon {
-      color: currentcolor;
-    }
-
-    &:hover,
-    &:focus-visible {
-      background: var(--tertiary);
-      color: var(--secondary);
-    }
-
-    html.discourse-no-touch & {
-      opacity: 0;
-    }
-
-    :fullscreen & {
+    &::after,
+    .live-pro-video-tile__info,
+    .live-pro-video-tile__menu,
+    .live-pro-video-tile__fullscreen {
       display: none;
     }
   }
@@ -1260,9 +1360,16 @@ body.has-sidebar-page #main-outlet-wrapper:has(.live-pro-room-header) {
     container-type: inline-size;
   }
 
-  @container (width < 15rem) {
-    &__focus-share span {
-      display: none;
+  @container (width < 10rem) {
+    .live-pro-screen-viewer__tools {
+      inset-block-start: 0.25rem;
+      inset-inline-start: 0.25rem;
+
+      button {
+        width: 1.625rem;
+        height: 1.625rem;
+        font-size: 0.8125rem;
+      }
     }
   }
 
@@ -1293,8 +1400,6 @@ body.has-sidebar-page #main-outlet-wrapper:has(.live-pro-room-header) {
     inset-block-end: 0.35em;
   }
 
-  html.discourse-no-touch &:hover &__focus-share,
-  &__focus-share:focus-visible,
   html.discourse-no-touch &:hover &__fullscreen,
   html.discourse-no-touch &:hover &__menu,
   &__fullscreen:focus-visible,

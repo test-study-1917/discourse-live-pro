@@ -71,6 +71,7 @@ zh_CN:
         screen_share_stop: "停止共享屏幕"
         focus_share: "只看投屏"
         restore_layout: "恢复布局"
+        zoom: "缩放投屏"
         zoom_in: "放大"
         zoom_out: "缩小"
         reset_zoom: "重置"

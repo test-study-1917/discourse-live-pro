@@ -175,6 +175,41 @@ describe "Live room chat panel" do
     expect(chat_panel).to have_message("my unfinished message")
   end
 
+  it "lets a stage listener zoom without closing chat or hiding the audience",
+     mobile: true,
+     allow_network: ["*.local"] do
+    SiteSetting.live_pro_stun_servers = ""
+    room.update!(room_type: LivePro::Room::ROOM_TYPE_STAGE)
+    LivePro::ChatSession.post_message!(room, admin, "Stage chat")
+
+    using_session(:presenter) do
+      sign_in(admin)
+      install_live_pro_fake_media
+      visit("/live-pro/r/#{room.slug}")
+      click_button(I18n.t("js.live_pro.room.join"))
+      expect(chat_panel).to have_message("Stage chat")
+      click_button(I18n.t("js.live_pro.chat.close"))
+      click_button(I18n.t("js.live_pro.video.screen_share_start"))
+      expect(page).to have_button(I18n.t("js.live_pro.video.zoom"))
+      click_button(I18n.t("js.live_pro.video.focus_share"))
+      expect(page).to have_css(".live-pro-video-tile.--self.--focused video")
+    end
+
+    visit("/live-pro/r/#{room.slug}")
+    click_button(I18n.t("js.live_pro.room.join"))
+    expect(chat_panel).to have_message("Stage chat")
+    click_button(I18n.t("js.live_pro.video.zoom"))
+    find(".live-pro-screen-viewer__zoom-in").click
+    expect(page).to have_css(".live-pro-screen-viewer__zoom output", text: "125%")
+    expect(page).to have_css(".live-pro-room-page__audience")
+    click_button(I18n.t("js.live_pro.video.focus_share"))
+    expect(page).to have_no_css(".live-pro-room-page__audience")
+    expect(page).to have_css(".live-pro-screen-zoom-trigger.--zoomed")
+    expect(chat_panel).to have_message("Stage chat")
+    click_button(I18n.t("js.live_pro.video.restore_layout"))
+    expect(page).to have_css(".live-pro-room-page__audience")
+  end
+
   it "focuses a remote share while keeping chat usable", allow_network: ["*.local"] do
     SiteSetting.live_pro_stun_servers = ""
     page.current_window.resize_to(1440, 900)
@@ -193,7 +228,12 @@ describe "Live room chat panel" do
     visit("/live-pro/r/#{room.slug}")
     click_button(I18n.t("js.live_pro.room.join"))
     expect(page).to have_css(".live-pro-room-page__presentation-rail")
-    find(".live-pro-video-tile.--screen.--video").hover
+    expect(page).to have_no_css(".live-pro-screen-viewer__zoom")
+    click_button(I18n.t("js.live_pro.video.zoom"))
+    find(".live-pro-screen-viewer__zoom-in").click
+    expect(page).to have_css(".live-pro-screen-viewer__zoom output", text: "125%")
+    expect(page).to have_css(".live-pro-room-page__presentation-rail")
+    expect(page).to have_no_css(".chat-side-panel")
     click_button(I18n.t("js.live_pro.video.focus_share"))
     expect(page).to have_css(".live-pro-video-tile", count: 1)
     expect(chat_panel).to have_message("Can you see my screen?")
@@ -205,9 +245,8 @@ describe "Live room chat panel" do
     end
     chat_panel.compose("Yes I can").send_message
     expect(chat_panel).to have_message("Yes I can")
-    expect(page).to have_css(".live-pro-screen-viewer__zoom-out:disabled")
-    find(".live-pro-screen-viewer__zoom-in").click
-    expect(page).to have_css(".live-pro-screen-viewer output", text: "125%")
+    expect(page).to have_no_css(".live-pro-screen-viewer__zoom")
+    expect(page).to have_css(".live-pro-screen-zoom-trigger.--zoomed")
     page.driver.with_browser_page do |browser|
       browser.mouse.move(400, 300)
       browser.mouse.down
@@ -224,12 +263,15 @@ describe "Live room chat panel" do
       JS
       expect(shift).to be_within(0.001).of(0.125)
     end
+    click_button(I18n.t("js.live_pro.video.zoom"))
     11.times { find(".live-pro-screen-viewer__zoom-in").click }
-    expect(page).to have_css(".live-pro-screen-viewer output", text: "400%")
+    expect(page).to have_css(".live-pro-screen-viewer__zoom output", text: "400%")
     expect(page).to have_css(".live-pro-screen-viewer__zoom-in:disabled")
     find(".live-pro-screen-viewer__reset").click
-    expect(page).to have_css(".live-pro-screen-viewer output", text: "100%")
+    expect(page).to have_css(".live-pro-screen-viewer__zoom output", text: "100%")
     expect(page).to have_css(".live-pro-screen-viewer__zoom-out:disabled")
+    find(".live-pro-screen-viewer__viewport").click
+    expect(page).to have_no_css(".live-pro-screen-viewer__zoom")
     page.current_window.resize_to(390, 844)
     expect(chat_panel).to have_message("Yes I can")
     expect(page.evaluate_script(<<~JS)).to eq(true)
@@ -239,9 +281,8 @@ describe "Live room chat panel" do
     find(".live-pro-screen-viewer__exit").click
     expect(page).to have_css(".live-pro-room-page__presentation-rail")
     expect(page).to have_no_css(".chat-side-panel")
-    find(".live-pro-video-tile.--screen.--video").hover
     click_button(I18n.t("js.live_pro.video.focus_share"))
-    expect(page).to have_css(".live-pro-screen-viewer")
+    expect(page).to have_css(".live-pro-room-page.--share-only")
     using_session(:presenter) { click_button(I18n.t("js.live_pro.video.screen_share_stop")) }
     expect(page).to have_no_css(".live-pro-screen-viewer")
     expect(page).to have_css(".live-pro-room-page__grid")

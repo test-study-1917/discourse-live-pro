@@ -385,33 +385,51 @@ module("Integration | Component | Live | RoomPage", function (hooks) {
     this.updateParticipant(2, { is_screen_sharing: true });
     this.updateParticipant(3, { is_screen_sharing: true });
 
-    await render(<template><LiveRoomPage @room={{this.room}} /></template>);
-    const focus = ".live-pro-video-tile[data-user-id='3'] .live-pro-video-tile__focus-share";
+    await render(
+      <template>
+        <DMenus />
+        <LiveRoomPage @room={{this.room}} />
+      </template>
+    );
+    const selected = ".live-pro-video-tile[data-user-id='3']";
+    const focus = `${selected} .live-pro-video-tile__focus-share`;
+    const zoom = `${selected} .live-pro-screen-zoom-trigger`;
+    assert.dom(".live-pro-screen-viewer__tools").exists({ count: 2 });
+    assert.dom(".live-pro-screen-viewer__zoom").doesNotExist();
+    await click(zoom);
+    await click(".live-pro-screen-viewer__zoom-in");
+    assert.dom(".live-pro-screen-viewer__zoom output").hasText("125%");
+    assert.dom(".live-pro-room-page__audience").exists();
+    assert.dom(".live-pro-room-page__presentation-rail").exists();
+    await click(zoom);
     await click(focus);
     assert.dom(".live-pro-video-tile").exists({ count: 1 });
-    assert.dom(".live-pro-screen-viewer [data-user-id='3']").exists();
+    assert.dom(selected).hasClass("--focused");
     assert.dom(".live-pro-room-page__audience").doesNotExist();
     assert.dom(".live-pro-room-page__presentation-rail").doesNotExist();
     assert.dom(".chat-side-panel").doesNotExist();
-
-    await click(".live-pro-screen-viewer__zoom-in");
-    assert.dom(".live-pro-screen-viewer output").hasText("125%");
+    assert.dom(zoom).hasClass("--zoomed");
+    assert.dom(".live-pro-screen-viewer__zoom").doesNotExist();
     await click(".live-pro-screen-viewer__exit");
     assert.dom(".live-pro-room-page__audience").exists();
-    assert.dom(".live-pro-room-page__presentation-main [data-user-id='2']").exists();
+    assert
+      .dom(".live-pro-room-page__presentation-main [data-user-id='2']")
+      .exists();
 
     await selectLayout(this.owner, "tiled");
     await click(focus);
-    assert.dom(".live-pro-screen-viewer output").hasText("100%");
+    assert.dom(zoom).hasClass("--zoomed");
     this.updateParticipant(3, { is_screen_sharing: false });
     await settled();
-    assert.dom(".live-pro-screen-viewer").doesNotExist();
+    assert.dom(".live-pro-room-page.--share-only").doesNotExist();
     assert.dom(".live-pro-room-page__grid").exists();
     assert.dom(focus).doesNotExist("camera video cannot enter share mode");
+    assert.dom(zoom).doesNotExist();
 
     this.updateParticipant(3, { is_screen_sharing: true });
     await settled();
-    assert.dom(".live-pro-screen-viewer").doesNotExist("a new share starts unfocused");
+    assert.dom(".live-pro-room-page.--share-only").doesNotExist();
+    assert.dom(zoom).doesNotHaveClass("--zoomed", "a new share starts at 100%");
   });
 
   test("a reconnecting sharer whose video isn't arriving doesn't take the presentation", async function (assert) {
