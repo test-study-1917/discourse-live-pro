@@ -62,6 +62,7 @@ export default class TranscriptionCoordinator {
     saveDraft,
     openComposer,
     showError,
+    createSubtitles = (options) => new SubtitlesManager(options),
   }) {
     this.#siteSettings = siteSettings;
     this.#getParticipantSessionId = getParticipantSessionId;
@@ -89,7 +90,7 @@ export default class TranscriptionCoordinator {
       buildData: () => this.#draftData(),
     });
 
-    this.#subtitles = new SubtitlesManager({
+    this.#subtitles = createSubtitles({
       onCaption: (roomId, userId, utterance) => {
         this.#upsertCaption(roomId, userId, utterance);
         this.#transcript.record(
@@ -429,17 +430,30 @@ export default class TranscriptionCoordinator {
   #handleError() {
     liveLog.warn("[live-pro] subtitles failed");
 
-    if (!this.enabled && !this.recording) {
+    const captionsWereEnabled = this.enabled;
+    const wasRecording = this.recording;
+
+    if (!captionsWereEnabled && !wasRecording) {
       return;
     }
 
-    this.enabled = false;
-    this.#subtitles.setPreference(false);
-    if (this.#transcript.recording) {
-      this.#transcript.stop();
+    if (captionsWereEnabled) {
+      this.enabled = false;
+      this.#subtitles.setPreference(false);
     }
+
+    if (wasRecording) {
+      this.#stopRecording();
+      this.#showError(
+        captionsWereEnabled
+          ? "live_pro.caption_settings.failed_with_transcript"
+          : "live_pro.transcript.failed"
+      );
+      return;
+    }
+
     this.#subtitles.setEnabled(false);
     this.captions = [];
-    this.#showError("live_pro.voice_settings.subtitles_failed");
+    this.#showError("live_pro.caption_settings.failed");
   }
 }

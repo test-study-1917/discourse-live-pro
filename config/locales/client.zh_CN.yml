@@ -46,6 +46,8 @@ zh_CN:
         more: "更多选项"
         audio_options: "语音选项"
         video_options: "视频选项"
+        captions_options: "字幕选项"
+        layout: "布局"
       room_page:
         participant_count:
           other: "%{count} 人在房间内"
@@ -67,6 +69,18 @@ zh_CN:
         camera_off: "关闭摄像头"
         screen_share_start: "共享屏幕"
         screen_share_stop: "停止共享屏幕"
+        focus_share: "只看投屏"
+        restore_layout: "恢复布局"
+        zoom_in: "放大"
+        zoom_out: "缩小"
+        reset_zoom: "重置"
+        fullscreen: "全屏"
+        exit_fullscreen: "退出全屏"
+        fullscreen_all: "全屏显示所有视频"
+        layout: "视频布局"
+        layout_auto: "自动布局"
+        layout_presentation: "演示布局"
+        layout_tiled: "平铺布局"
       ptt:
         enable: "按键通话"
         disable: "关闭按键通话"
@@ -80,6 +94,9 @@ zh_CN:
         auto_update_off: "自动更新状态"
       devices:
         system_default: "系统默认"
+        unavailable: "不可用"
+        no_permission: "没有权限"
+        missing_device: "未知设备"
         unknown_device: "设备 %{index}"
       quality:
         standard: "标准"
@@ -122,31 +139,61 @@ zh_CN:
           ai_rnnoise: "AI — RNNoise（轻量）"
           ai_dtln: "AI — DTLN（均衡）"
           ai_dfn3: "AI — DeepFilterNet（最佳效果）"
+        noise_suppression_ai_modes:
+          ai_rnnoise:
+            name: "AI — RNNoise"
+            description: "轻量"
+          ai_dtln:
+            name: "AI — DTLN"
+            description: "均衡"
+          ai_dfn3:
+            name: "AI — DeepFilterNet"
+            description: "最佳效果"
         noise_suppression_failed: "无法运行 AI 降噪，已关闭此功能。"
         echo_cancellation: "回声消除"
         echo_cancellation_hint: "防止其他参与者通过你的麦克风听到自己的声音。"
         auto_gain_control: "自动增益控制"
         auto_gain_control_hint: "自动调节麦克风音量，让你的声音保持稳定。"
-        subtitles: "显示实时字幕"
-        subtitles_hint: "在你的设备上为其他人的发言生成字幕，音频不会外传。需要浏览器支持 GPU 加速，首次使用时会下载字幕模型。"
-        subtitles_model: "字幕模型"
-        subtitles_model_hint: "模型首次下载后会保存在浏览器中。请选择支持通话语言的模型。"
-        subtitles_models:
-          ultra: "Parakeet Ultra（约 410 MB）"
-          redux: "Parakeet Redux（约 210 MB）"
-          cohere_2: "Cohere Transcribe 2（约 1.3 GB）"
-          cohere_2_nano: "Cohere Transcribe 2 Nano（约 280 MB）"
-        subtitles_model_languages:
-          parakeet: "保加利亚语、克罗地亚语、捷克语、丹麦语、荷兰语、英语、爱沙尼亚语、芬兰语、法语、德语、希腊语、匈牙利语、意大利语、拉脱维亚语、立陶宛语、马耳他语、波兰语、葡萄牙语、罗马尼亚语、俄语、斯洛伐克语、斯洛文尼亚语、西班牙语、瑞典语、乌克兰语"
-          cohere: "阿拉伯语、中文、荷兰语、英语、法语、德语、希腊语、意大利语、日语、韩语、波兰语、葡萄牙语、西班牙语、越南语"
-        subtitles_failed: "无法启动实时字幕，已关闭此功能。"
         test_output: "测试"
         choose_output: "选择输出设备"
         quality: "音质"
         quality_hint: "较高音质能更真实地还原优质麦克风录到的声音，但会略微增加带宽占用。标准音质针对语音优化。"
-      subtitles:
-        loading: "正在准备字幕…"
-        downloading: "正在下载字幕模型… %{percent}%"
+      caption_settings:
+        title: "字幕设置"
+        turn_on: "开启字幕"
+        turn_off: "关闭字幕"
+        description: "字幕和文字记录均在本机生成，音频不会发送给转写服务。"
+        model: "字幕模型"
+        model_hint: "模型首次下载后保存在浏览器中。请选择支持通话语言的模型。"
+        supported_languages: "支持的语言：%{languages}"
+        models:
+          ultra: "Parakeet Ultra（约 410 MB）"
+          redux: "Parakeet Redux（约 210 MB）"
+          cohere_2: "Cohere Transcribe 2（约 1.3 GB）"
+          cohere_2_nano: "Cohere Transcribe 2 Nano（约 280 MB）"
+        model_descriptions:
+          cohere_2_nano: "推荐，快速轻量（14 种语言）"
+          cohere_2: "准确率更高，下载量更大（14 种语言）"
+          ultra: "欧洲语言识别更准确（25 种语言）"
+          redux: "速度最快，下载量最小（25 种语言）"
+        model_languages:
+          parakeet: "保加利亚语、克罗地亚语、捷克语、丹麦语、荷兰语、英语、爱沙尼亚语、芬兰语、法语、德语、希腊语、匈牙利语、意大利语、拉脱维亚语、立陶宛语、马耳他语、波兰语、葡萄牙语、罗马尼亚语、俄语、斯洛伐克语、斯洛文尼亚语、西班牙语、瑞典语、乌克兰语"
+          cohere: "阿拉伯语、中文、荷兰语、英语、法语、德语、希腊语、意大利语、日语、韩语、波兰语、葡萄牙语、西班牙语、越南语"
+        failed: "无法启动字幕，已关闭此功能。"
+        failed_with_transcript: "无法启动字幕和转写，已关闭这两项功能。"
+        loading: "正在准备语音模型…"
+        downloading: "正在下载语音模型… %{percent}%"
+      transcript:
+        start: "开始转写"
+        stop: "停止转写"
+        indicator: "正在转写"
+        indicator_tooltip:
+          other: "%{usernames} 正在转写"
+        indicator_tooltip_self: "你正在转写"
+        transcriber_you: "你"
+        draft_topic: "打开转写草稿"
+        stop_and_open: "停止转写并打开草稿"
+        failed: "无法启动转写，已停止记录。"
       room_info:
         title: "房间信息"
         status: "状态"
@@ -160,6 +207,7 @@ zh_CN:
           add_placeholder: "输入用户名…"
           add_button: "添加"
           role: "角色"
+          role_for: "%{username} 的角色"
           moderator: "版主"
           speaker: "发言人"
           participant: "参与者"

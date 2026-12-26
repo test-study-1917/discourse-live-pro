@@ -3,6 +3,8 @@
 require_relative "../support/live_pro_fake_media"
 
 RSpec.describe "Joining Live muted", allow_network: ["*.local"] do
+  with_select_controls(false)
+
   fab!(:first_user, :user)
   fab!(:second_user, :user)
   fab!(:room) { Fabricate(:live_pro_room, creator: first_user, public: true, video_enabled: false) }

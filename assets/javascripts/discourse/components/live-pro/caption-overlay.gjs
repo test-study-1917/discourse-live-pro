@@ -1,6 +1,7 @@
 import Component from "@glimmer/component";
 import { tracked } from "@glimmer/tracking";
 import { service } from "@ember/service";
+import dConcatClass from "discourse/ui-kit/helpers/d-concat-class";
 import { i18n } from "discourse-i18n";
 import { fullscreenElement } from "../../lib/live-pro/fullscreen.js";
 
@@ -12,7 +13,11 @@ const FULLSCREEN_HOSTS = ".live-pro-room-page__grid, .live-pro-video-tile";
 const CaptionLines = <template>
   <div
     aria-live="polite"
-    class="live-pro-captions {{if @fullscreen '--fullscreen'}}"
+    class={{dConcatClass
+      "live-pro-captions"
+      (if @fullscreen "--fullscreen")
+      (if @compact "--compact")
+    }}
   >
     {{#if @showLoading}}
       <p class="live-pro-captions__line --loading">
@@ -71,10 +76,11 @@ export default class LiveCaptionOverlay extends Component {
 
   get visibleCaptions() {
     const cutoff = this.now - LINE_TTL_MS;
+    const maxLines = this.args.maxLines ?? MAX_VISIBLE_LINES;
     return this.liveProWebrtc
       .captionsFor(this.args.room.id)
       .filter((caption) => caption.at > cutoff)
-      .slice(-MAX_VISIBLE_LINES);
+      .slice(-maxLines);
   }
 
   get showLoading() {
@@ -84,9 +90,9 @@ export default class LiveCaptionOverlay extends Component {
   get loadingLabel() {
     const percent = this.liveProWebrtc.subtitlesProgress;
     if (percent !== null) {
-      return i18n("live_pro.subtitles.downloading", { percent });
+      return i18n("live_pro.caption_settings.downloading", { percent });
     }
-    return i18n("live_pro.subtitles.loading");
+    return i18n("live_pro.caption_settings.loading");
   }
 
   #findFullscreenHost() {
@@ -108,6 +114,7 @@ export default class LiveCaptionOverlay extends Component {
       {{else}}
         <CaptionLines
           @captions={{this.visibleCaptions}}
+          @compact={{@compact}}
           @loadingLabel={{this.loadingLabel}}
           @showLoading={{this.showLoading}}
         />

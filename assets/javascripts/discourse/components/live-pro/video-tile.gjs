@@ -105,6 +105,16 @@ export default class LiveVideoTile extends Component {
     return this.args.showVideo && !!this.publishingKind && !!this.stream;
   }
 
+  get canFocusShare() {
+    return (
+      this.args.onFocusShare &&
+      !this.args.isSelf &&
+      this.publishingKind === "screen" &&
+      this.showVideo &&
+      this.canShowMenu
+    );
+  }
+
   get avatarSrc() {
     return avatarUrl(this.participant.avatar_template, "huge");
   }
@@ -129,9 +139,9 @@ export default class LiveVideoTile extends Component {
   }
 
   @action
-  handleAspect(aspect) {
+  handleAspect(aspect, participantId) {
     this.aspect = aspect;
-    this.args.onAspect?.(this.participant.id, aspect);
+    this.args.onAspect?.(participantId, aspect);
   }
 
   @action
@@ -210,7 +220,7 @@ export default class LiveVideoTile extends Component {
             this.stream
             this.liveProWebrtc.remoteStreamsRevision
           }}
-          {{this.trackVideoAspect this.handleAspect}}
+          {{this.trackVideoAspect this.handleAspect this.participant.id}}
         ></video>
       {{else}}
         <div class="live-pro-video-tile__avatar">
@@ -240,6 +250,19 @@ export default class LiveVideoTile extends Component {
           {{dIcon "display"}}
         {{/if}}
       </div>
+
+      {{#if this.canFocusShare}}
+        <button
+          aria-label={{i18n "live_pro.video.focus_share"}}
+          class="btn live-pro-video-tile__focus-share"
+          title={{i18n "live_pro.video.focus_share"}}
+          type="button"
+          {{on "click" (fn @onFocusShare this.participant.id)}}
+        >
+          {{dIcon "display"}}
+          <span>{{i18n "live_pro.video.focus_share"}}</span>
+        </button>
+      {{/if}}
 
       {{#if this.canShowMenu}}
         <button

@@ -210,6 +210,41 @@ function buildLiveCallActions({
     perform: () => liveProWebrtc.toggleDeafen(),
   });
 
+  if (liveProWebrtc.subtitlesAvailable) {
+    const transcribing = liveProWebrtc.isTranscribingRoom(room.id);
+    items.push(
+      {
+        ...baseItem,
+        id: "live-pro:call:toggle-captions",
+        label: liveProWebrtc.subtitlesEnabled
+          ? i18n("live_pro.caption_settings.turn_off")
+          : i18n("live_pro.caption_settings.turn_on"),
+        icon: liveProWebrtc.subtitlesEnabled
+          ? "far-closed-captioning"
+          : "closed-captioning",
+        keywords: ["live", "call", "captions", "subtitles", "cc"],
+        perform: () => liveProWebrtc.toggleSubtitles(),
+      },
+      {
+        ...baseItem,
+        id: "live-pro:call:toggle-transcript",
+        label: transcribing
+          ? i18n("live_pro.transcript.stop")
+          : i18n("live_pro.transcript.start"),
+        icon: transcribing ? "stop" : "far-file-lines",
+        keywords: [
+          "live",
+          "call",
+          "transcript",
+          "transcribe",
+          "record",
+          "notes",
+        ],
+        perform: () => liveProWebrtc.toggleTranscriptRecording(room.id),
+      }
+    );
+  }
+
   const currentRoute = router?.currentRoute;
   const onActiveRoomPage =
     currentRoute?.name === "live-pro-room" &&

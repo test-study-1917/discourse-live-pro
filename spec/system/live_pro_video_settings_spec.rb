@@ -3,6 +3,8 @@
 require_relative "../support/live_pro_fake_media"
 
 describe "Live video settings" do
+  with_select_controls(false)
+
   fab!(:user)
   fab!(:admin)
   fab!(:room) { Fabricate(:live_pro_room, name: "Video Room", creator: admin, public: true) }

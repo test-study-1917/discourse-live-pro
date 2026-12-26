@@ -25,7 +25,7 @@ zh_CN:
     live_pro_local_recording_allowed_groups: "允许将通话录制到自己设备的用户组。录制完全在浏览器内进行，文件保存在录制者的设备上，不会上传。录制期间，其他参与者会看到录制提示。留空将关闭本地录制。"
     live_pro_video_max_publishers: "同一房间内可同时共享摄像头或屏幕的人数上限。在点对点房间，提高此上限会增加所有观看者的 CPU 和带宽负载；使用 LiveKit 时，主要增加服务器负载。"
     live_pro_video_background_blur_enabled: "允许参与者虚化摄像头背景。开启摄像头时，MediaPipe 会在发送者的设备上进行画面分割，增加 CPU 或 GPU 负载。"
-    live_pro_subtitles_enabled: "允许参与者为其他人的发言启用实时字幕。转写完全在字幕查看者的设备上运行，音频不会离开浏览器。此功能需要 WebGPU，首次使用时会下载 NVIDIA Parakeet 语音转文字模型（不到 0.5 GB）。"
+    live_pro_subtitles_enabled: "允许参与者为其他人的发言启用实时字幕。转写完全在字幕查看者的设备上运行，音频不会离开浏览器。此功能需要 WebGPU，首次使用时会下载 Cohere Transcribe 或 NVIDIA Parakeet 语音转文字模型（约 210 MB 至 1.3 GB，取决于所选模型）。"
     live_pro_stt_model_base_url: "自建字幕模型镜像的基础 URL，可留空。留空时，浏览器首次使用字幕时会从 Discourse 的 HuggingFace 仓库（Discourse/Discourse-STT）下载模型文件。镜像须保留该仓库的目录结构和文件名，并允许浏览器跨域访问（CORS）。详见插件中的 docs/subtitles-model-mirror.md。"
     live_pro_max_voice_quality: "参与者在语音设置中可选的最高音质。标准（standard）使用浏览器的默认语音配置，约 32 kbps；高（high）约 64 kbps，最高（maximum）约 128 kbps。后两档可提升优质麦克风的保真度，但会占用更多带宽。"
     live_pro_max_camera_quality: "参与者在视频设置中可选的最高摄像头画质。标准（standard）为 720p，高（high）为 1080p；最高（maximum）还会禁用点对点房间随观看人数增加而自动降低画质的机制，显著增加发送者的上行带宽和 CPU 占用。"

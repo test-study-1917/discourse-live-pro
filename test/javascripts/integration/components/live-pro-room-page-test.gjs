@@ -7,8 +7,10 @@ import DMenus from "discourse/float-kit/components/d-menus";
 import { setupRenderingTest } from "discourse/tests/helpers/component-test";
 import pretender, { response } from "discourse/tests/helpers/create-pretender";
 import { logIn } from "discourse/tests/helpers/qunit-helpers";
+import dSelect from "discourse/tests/helpers/ui-kit/select/d-select-helper";
 import { i18n } from "discourse-i18n";
 import LiveRoomPage from "discourse/plugins/discourse-live-pro/discourse/components/live-pro/room-page";
+import LiveCaptionSettingsModal from "discourse/plugins/discourse-live-pro/discourse/components/modal/live-pro-caption-settings";
 
 class LiveRoomsStub extends Service {
   @tracked rooms = [];
@@ -28,17 +30,34 @@ class LiveWebrtcStub extends Service {
   @tracked deafened = false;
   @tracked localVideoKind = null;
   @tracked pttEnabled = false;
+  @tracked subtitlesAvailable = false;
+  @tracked subtitlesEnabled = false;
+  @tracked transcribingRoomId = null;
+  @tracked transcriptEntries = [];
+  @tracked transcriptEntriesRoomId = null;
 
-  inputDeviceId = "system_default";
-  noiseSuppressionMode = "none";
-  noiseSuppressionState = "off";
+  @tracked inputDeviceId = "system_default";
+  @tracked noiseSuppressionMode = "none";
+  @tracked noiseSuppressionState = "off";
   outputDeviceId = "system_default";
   screenShareSupported = true;
   videoInputDeviceId = "system_default";
   watchingCalls = [];
+  inputDevicePicks = [];
+  noiseSuppressionPicks = [];
 
   get activeRoom() {
     return this.liveProRooms.roomById(this.activeRoomId);
+  }
+
+  setNoiseSuppressionMode(mode) {
+    this.noiseSuppressionPicks.push(mode);
+    this.noiseSuppressionMode = mode;
+  }
+
+  async setInputDevice(deviceId) {
+    this.inputDevicePicks.push(deviceId);
+    this.inputDeviceId = deviceId;
   }
 
   connectionStateFor() {
@@ -69,8 +88,11 @@ class LiveWebrtcStub extends Service {
     return false;
   }
 
-  isTranscribingRoom() {
-    return false;
+  isTranscribingRoom(roomId) {
+    return (
+      this.transcribingRoomId !== null &&
+      Number(this.transcribingRoomId) === Number(roomId)
+    );
   }
 
   isRecordingLocally() {
@@ -105,10 +127,31 @@ class LiveWebrtcStub extends Service {
     ];
   }
 
+  captionsFor() {
+    return [];
+  }
+
   toggleMute() {}
   toggleDeafen() {}
   toggleCamera() {}
   toggleScreenShare() {}
+  toggleSubtitles() {
+    this.subtitlesEnabled = !this.subtitlesEnabled;
+  }
+
+  toggleTranscriptRecording(roomId) {
+    this.toggledTranscriptRoomIds = [
+      ...(this.toggledTranscriptRoomIds || []),
+      roomId,
+    ];
+    this.transcribingRoomId = this.isTranscribingRoom(roomId) ? null : roomId;
+  }
+
+  openTranscriptDraft() {
+    this.openedTranscriptDraftCount =
+      (this.openedTranscriptDraftCount || 0) + 1;
+  }
+
   attachVideoStream() {}
   getParticipantVolume() {
     return 1;
@@ -334,6 +377,41 @@ module("Integration | Component | Live | RoomPage", function (hooks) {
         ".live-pro-room-page__presentation-rail .live-pro-video-tile[data-user-id='3']"
       )
       .exists("keeps the other screen share in the rail");
+  });
+
+  test("focus follows the selected share, not the next speaker or camera", async function (assert) {
+    this.room.room_type = "stage";
+    this.room.chat_available = false;
+    this.updateParticipant(2, { is_screen_sharing: true });
+    this.updateParticipant(3, { is_screen_sharing: true });
+
+    await render(<template><LiveRoomPage @room={{this.room}} /></template>);
+    const focus = ".live-pro-video-tile[data-user-id='3'] .live-pro-video-tile__focus-share";
+    await click(focus);
+    assert.dom(".live-pro-video-tile").exists({ count: 1 });
+    assert.dom(".live-pro-screen-viewer [data-user-id='3']").exists();
+    assert.dom(".live-pro-room-page__audience").doesNotExist();
+    assert.dom(".live-pro-room-page__presentation-rail").doesNotExist();
+    assert.dom(".chat-side-panel").doesNotExist();
+
+    await click(".live-pro-screen-viewer__zoom-in");
+    assert.dom(".live-pro-screen-viewer output").hasText("125%");
+    await click(".live-pro-screen-viewer__exit");
+    assert.dom(".live-pro-room-page__audience").exists();
+    assert.dom(".live-pro-room-page__presentation-main [data-user-id='2']").exists();
+
+    await selectLayout(this.owner, "tiled");
+    await click(focus);
+    assert.dom(".live-pro-screen-viewer output").hasText("100%");
+    this.updateParticipant(3, { is_screen_sharing: false });
+    await settled();
+    assert.dom(".live-pro-screen-viewer").doesNotExist();
+    assert.dom(".live-pro-room-page__grid").exists();
+    assert.dom(focus).doesNotExist("camera video cannot enter share mode");
+
+    this.updateParticipant(3, { is_screen_sharing: true });
+    await settled();
+    assert.dom(".live-pro-screen-viewer").doesNotExist("a new share starts unfocused");
   });
 
   test("a reconnecting sharer whose video isn't arriving doesn't take the presentation", async function (assert) {
@@ -814,6 +892,175 @@ module("Integration | Component | Live | RoomPage", function (hooks) {
     );
   });
 
+  test("picks a microphone from the audio menu", async function (assert) {
+    this.siteSettings.enable_new_select_controls = true;
+    this.owner.lookup("service:capabilities").viewport = { sm: true, md: true };
+    this.liveProWebrtc.inputDeviceId = "desk-mic";
+    sinon.stub(navigator.mediaDevices, "enumerateDevices").resolves([
+      { kind: "audioinput", deviceId: "desk-mic", label: "Desk mic" },
+      { kind: "audioinput", deviceId: "headset", label: "Headset" },
+    ]);
+    const field = ".live-pro-call-menu__input-select";
+
+    await render(
+      <template>
+        <DMenus />
+        <LiveRoomPage @room={{this.room}} />
+      </template>
+    );
+    await click(
+      ".live-pro-call-controls__mic-combo .live-pro-call-controls__combo-caret"
+    );
+
+    assert
+      .dSelect(field)
+      .hasCaption(
+        i18n("live_pro.voice_settings.input_audio"),
+        "the select's caption names the field"
+      );
+    assert
+      .dSelect(field)
+      .hasIcon("microphone", "the select carries the row's icon");
+    assert.dSelect(field).hasName("Desk mic", "it names the held microphone");
+
+    await dSelect(field).select("headset");
+
+    assert.deepEqual(
+      this.liveProWebrtc.inputDevicePicks,
+      ["headset"],
+      "the picked microphone is handed to the call"
+    );
+  });
+
+  test("only one of the audio menu's lists is open at a time", async function (assert) {
+    this.siteSettings.enable_new_select_controls = true;
+    this.owner.lookup("service:capabilities").viewport = { sm: true, md: true };
+    sinon
+      .stub(navigator.mediaDevices, "enumerateDevices")
+      .resolves([
+        { kind: "audioinput", deviceId: "desk-mic", label: "Desk mic" },
+      ]);
+    const devices = ".live-pro-call-menu__input-select";
+    const modes = ".live-pro-call-menu__noise-suppression-select";
+
+    await render(
+      <template>
+        <DMenus />
+        <LiveRoomPage @room={{this.room}} />
+      </template>
+    );
+    await click(
+      ".live-pro-call-controls__mic-combo .live-pro-call-controls__combo-caret"
+    );
+    await dSelect(devices).open();
+    await dSelect(modes).open();
+
+    assert.dSelect(modes).isOpen("the noise suppression list opens");
+    assert.dSelect(devices).isClosed("the device list closes");
+
+    await dSelect(devices).open();
+
+    assert.dSelect(modes).isClosed("opening the device list closes it again");
+  });
+
+  test("picks the noise suppression mode from the audio menu", async function (assert) {
+    this.siteSettings.enable_new_select_controls = true;
+    sinon.stub(navigator.mediaDevices, "enumerateDevices").resolves([]);
+    const field = ".live-pro-call-menu__noise-suppression-select";
+
+    await render(
+      <template>
+        <DMenus />
+        <LiveRoomPage @room={{this.room}} />
+      </template>
+    );
+    await click(
+      ".live-pro-call-controls__mic-combo .live-pro-call-controls__combo-caret"
+    );
+
+    assert
+      .dSelect(field)
+      .hasCaption(
+        i18n("live_pro.voice_settings.noise_suppression"),
+        "the select's caption names the field"
+      );
+    assert
+      .dSelect(field)
+      .hasName(
+        i18n("live_pro.voice_settings.noise_suppression_modes.none"),
+        "it names the current mode"
+      );
+
+    await dSelect(field).open();
+
+    assert.strictEqual(
+      dSelect(field).option("ai:rnnoise")?.label,
+      i18n("live_pro.voice_settings.noise_suppression_ai_modes.ai_rnnoise.name"),
+      "an AI mode is named by its engine"
+    );
+    assert
+      .dSelect(field)
+      .hasOptionDescription(
+        "ai:rnnoise",
+        i18n(
+          "live_pro.voice_settings.noise_suppression_ai_modes.ai_rnnoise.description"
+        ),
+        "and describes its trade-off"
+      );
+
+    await dSelect(field).select("standard");
+
+    assert.deepEqual(
+      this.liveProWebrtc.noiseSuppressionPicks,
+      ["standard"],
+      "the picked mode is handed to the call"
+    );
+  });
+
+  test("locks the noise suppression mode while it starts", async function (assert) {
+    this.siteSettings.enable_new_select_controls = true;
+    sinon.stub(navigator.mediaDevices, "enumerateDevices").resolves([]);
+    this.liveProWebrtc.noiseSuppressionState = "starting";
+
+    await render(
+      <template>
+        <DMenus />
+        <LiveRoomPage @room={{this.room}} />
+      </template>
+    );
+    await click(
+      ".live-pro-call-controls__mic-combo .live-pro-call-controls__combo-caret"
+    );
+
+    assert
+      .dSelect(".live-pro-call-menu__noise-suppression-select")
+      .isDisabled("the mode can't change until the current one has started");
+  });
+
+  test("picks the layout from the room menu", async function (assert) {
+    this.siteSettings.enable_new_select_controls = true;
+    const field = ".live-pro-room-page__layout-select";
+
+    await render(<template><LiveRoomPage @room={{this.room}} /></template>);
+    await click(".live-pro-room-menu-trigger");
+
+    assert
+      .dSelect(field)
+      .hasCaption(
+        i18n("live_pro.room.layout"),
+        "the select's caption names the field"
+      );
+    assert
+      .dSelect(field)
+      .hasName(i18n("live_pro.video.layout_auto"), "it names the current layout");
+
+    await dSelect(field).select("presentation");
+
+    assert
+      .dom(".live-pro-room-page")
+      .hasClass("--presentation", "the picked layout is shown");
+  });
+
   test("presentation layout omits the rail modifier for a lone participant", async function (assert) {
     this.room.room_type = "stage";
     this.room.chat_available = false;
@@ -947,6 +1194,127 @@ module("Integration | Component | Live | RoomPage", function (hooks) {
     assert.true(
       railRect.height / presRect.height >= 0.35,
       "preserves usable height for the participant rail below a portrait feed"
+    );
+  });
+
+  test("captions button renders beside screen share and toggles captions", async function (assert) {
+    this.liveProWebrtc.subtitlesAvailable = true;
+
+    await render(<template><LiveRoomPage @room={{this.room}} /></template>);
+
+    assert
+      .dom(
+        `button[aria-label="${i18n("live_pro.video.screen_share_start")}"] + .live-pro-call-controls__captions-combo`
+      )
+      .exists("renders the captions button right after screen share");
+
+    const toggle =
+      ".live-pro-call-controls__captions-combo .live-pro-call-controls__combo-main";
+    assert
+      .dom(toggle)
+      .doesNotHaveClass("--active", "starts inactive when captions are off");
+    assert
+      .dom(`${toggle} .d-icon-far-closed-captioning`)
+      .exists("renders the outline captions icon when captions are off");
+
+    await click(toggle);
+    assert
+      .dom(toggle)
+      .hasClass("--active", "marks the captions button active when enabled");
+    assert
+      .dom(`${toggle} .d-icon-closed-captioning`)
+      .exists("switches to the solid captions icon when enabled");
+  });
+
+  test("captions menu exposes transcript recording, draft link, and caption settings", async function (assert) {
+    this.owner.lookup("service:capabilities").viewport = { sm: true, md: true };
+    this.liveProWebrtc.subtitlesAvailable = true;
+    const modalStub = this.owner.lookup("service:modal");
+    const showSpy = sinon.spy(modalStub, "show");
+
+    await render(
+      <template>
+        <DMenus />
+        <LiveRoomPage @room={{this.room}} />
+      </template>
+    );
+
+    await click(".live-pro-room-menu-trigger");
+    assert
+      .dom("[data-content][data-identifier='live-pro-room-menu']")
+      .doesNotIncludeText(
+        i18n("live_pro.transcript.start"),
+        "removes transcript recording from the overflow menu"
+      );
+
+    await click("button[data-identifier='live-pro-captions-menu']");
+    assert
+      .dom(".live-pro-call-controls__transcript-toggle")
+      .hasText(
+        i18n("live_pro.transcript.start"),
+        "shows Record transcript under the captions menu"
+      );
+    assert
+      .dom(".live-pro-call-controls__transcript-toggle .d-icon-far-file-lines")
+      .exists("uses a distinct icon for transcript recording");
+    assert
+      .dom(
+        ".live-pro-call-controls__captions-combo .live-pro-call-controls__combo-caret"
+      )
+      .doesNotHaveClass(
+        "--recording",
+        "does not highlight the caret when transcript recording is off"
+      );
+    assert
+      .dom(".live-pro-call-controls__transcript-draft")
+      .doesNotExist("hides draft link before entries exist");
+
+    await click(".live-pro-call-controls__transcript-toggle");
+    assert.deepEqual(
+      this.liveProWebrtc.toggledTranscriptRoomIds,
+      [this.room.id],
+      "calls toggleTranscriptRecording for the current room"
+    );
+
+    this.liveProWebrtc.transcriptEntries = [{ text: "hello" }];
+    this.liveProWebrtc.transcriptEntriesRoomId = this.room.id;
+    await settled();
+
+    assert
+      .dom(
+        ".live-pro-call-controls__captions-combo .live-pro-call-controls__combo-caret"
+      )
+      .hasClass(
+        "--recording",
+        "highlights the caret while transcript recording is active"
+      );
+
+    await click("button[data-identifier='live-pro-captions-menu']");
+    assert
+      .dom(".live-pro-call-controls__transcript-toggle")
+      .hasClass("--recording", "marks the toggle while recording")
+      .hasText(i18n("live_pro.transcript.stop"));
+    assert
+      .dom(".live-pro-call-controls__transcript-draft")
+      .hasText(i18n("live_pro.transcript.stop_and_open"));
+    assert
+      .dom(".live-pro-call-controls__transcript-draft .d-icon-up-right-from-square")
+      .exists("uses an open icon for the transcript draft action");
+
+    await click(".live-pro-call-controls__transcript-draft");
+    assert.strictEqual(
+      this.liveProWebrtc.openedTranscriptDraftCount,
+      1,
+      "opens the transcript draft when clicked"
+    );
+
+    await click("button[data-identifier='live-pro-captions-menu']");
+    await click(
+      `[data-content][data-identifier='live-pro-captions-menu'] button:has(.d-icon-sliders)`
+    );
+    assert.true(
+      showSpy.calledOnceWithExactly(LiveCaptionSettingsModal),
+      "opens the caption settings modal"
     );
   });
 });

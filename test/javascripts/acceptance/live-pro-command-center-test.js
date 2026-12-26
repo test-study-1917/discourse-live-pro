@@ -61,13 +61,17 @@ function stubActiveCallMedia(owner, roomId) {
   const liveProWebrtc = owner.lookup("service:live-pro-webrtc");
   const canToggleCamera = tracked(true);
   const localVideoKind = tracked(null);
+  const subtitlesAvailable = tracked(false);
   liveProWebrtc.activeRoomId = roomId;
   sinon.stub(liveProWebrtc, "canPublishCamera").returns(true);
   sinon.stub(liveProWebrtc, "canPublishScreen").returns(true);
   sinon.stub(liveProWebrtc, "canToggleCamera").get(() => canToggleCamera.value);
   sinon.stub(liveProWebrtc, "localVideoKind").get(() => localVideoKind.value);
   sinon.stub(liveProWebrtc, "screenShareSupported").get(() => true);
-  return { liveProWebrtc, canToggleCamera, localVideoKind };
+  sinon
+    .stub(liveProWebrtc, "subtitlesAvailable")
+    .get(() => subtitlesAvailable.value);
+  return { liveProWebrtc, canToggleCamera, localVideoKind, subtitlesAvailable };
 }
 
 acceptance("Live | Command center", function (needs) {
@@ -250,6 +254,81 @@ acceptance("Live | Command center", function (needs) {
       "live-pro-call",
       "surfaces Live call group first in commands mode"
     );
+  });
+
+  test("exposes captions and transcript recording actions when subtitles are available", async function (assert) {
+    await visit("/latest");
+    const owner = getOwner(this);
+    const { liveProWebrtc, subtitlesAvailable } = stubActiveCallMedia(owner, 1);
+    const subtitlesEnabled = tracked(false);
+    const transcribing = tracked(false);
+    subtitlesAvailable.value = true;
+
+    sinon
+      .stub(liveProWebrtc, "subtitlesEnabled")
+      .get(() => subtitlesEnabled.value);
+    sinon
+      .stub(liveProWebrtc, "isTranscribingRoom")
+      .callsFake(() => transcribing.value);
+    const toggleSubtitlesSpy = sinon
+      .stub(liveProWebrtc, "toggleSubtitles")
+      .callsFake(() => {
+        subtitlesEnabled.value = !subtitlesEnabled.value;
+      });
+    const toggleTranscriptSpy = sinon
+      .stub(liveProWebrtc, "toggleTranscriptRecording")
+      .callsFake(() => {
+        transcribing.value = !transcribing.value;
+      });
+
+    await triggerKeyEvent(document, "keydown", "K", metaModifier);
+
+    assert
+      .dom('[data-command-id="live-pro:call:toggle-captions"]')
+      .includesText(i18n("live_pro.caption_settings.turn_on"));
+    assert
+      .dom(
+        '[data-command-id="live-pro:call:toggle-captions"] .d-icon-closed-captioning'
+      )
+      .exists("shows the solid captions icon to turn captions on");
+    assert
+      .dom('[data-command-id="live-pro:call:toggle-transcript"]')
+      .includesText(i18n("live_pro.transcript.start"));
+    assert
+      .dom(
+        '[data-command-id="live-pro:call:toggle-transcript"] .d-icon-far-file-lines'
+      )
+      .exists("shows the transcript icon to start recording");
+
+    await click('[data-command-id="live-pro:call:toggle-captions"]');
+    assert.true(
+      toggleSubtitlesSpy.calledOnce,
+      "toggles captions when selected"
+    );
+
+    await triggerKeyEvent(document, "keydown", "K", metaModifier);
+    assert
+      .dom('[data-command-id="live-pro:call:toggle-captions"]')
+      .includesText(i18n("live_pro.caption_settings.turn_off"));
+    assert
+      .dom(
+        '[data-command-id="live-pro:call:toggle-captions"] .d-icon-far-closed-captioning'
+      )
+      .exists("shows the outline captions icon to turn captions off");
+
+    await click('[data-command-id="live-pro:call:toggle-transcript"]');
+    assert.true(
+      toggleTranscriptSpy.calledOnceWithExactly(1),
+      "toggles transcript recording for the active room"
+    );
+
+    await triggerKeyEvent(document, "keydown", "K", metaModifier);
+    assert
+      .dom('[data-command-id="live-pro:call:toggle-transcript"]')
+      .includesText(i18n("live_pro.transcript.stop"));
+    assert
+      .dom('[data-command-id="live-pro:call:toggle-transcript"] .d-icon-stop')
+      .exists("shows the stop icon while recording a transcript");
   });
 
   test("executes media, view-switch, and leave actions from Command Center", async function (assert) {

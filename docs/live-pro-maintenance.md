@@ -1,6 +1,6 @@
 # 安装与维护 Live Pro
 
-将 Live Pro 安装为 `plugins/discourse-live-pro`，并与 Discourse 内置的 `plugins/live` 并存。本发行版适配 Discourse 提交 `caa0adc8fb0db8c22c22dd734e8ba3c5aab7ea06`，包含其前端 API 与 `discourse_voice_assets` 0.3.0。Live Pro 是[该提交下内置插件](https://github.com/discourse/discourse/tree/caa0adc8fb0db8c22c22dd734e8ba3c5aab7ea06/plugins/live)的分支版本，并保留其[许可证](../LICENSE.txt)与[版权声明](../COPYRIGHT.md)。
+将 Live Pro 安装为 `plugins/discourse-live-pro`，并与 Discourse 内置的 `plugins/live` 并存。本发行版适配 Discourse 提交 `0251c030af58829c98771eb4434427f2b7f71fde`，包含其前端 API 与 `discourse_voice_assets` 0.3.0。Live Pro 是[该提交下内置插件](https://github.com/discourse/discourse/tree/0251c030af58829c98771eb4434427f2b7f71fde/plugins/live)的分支版本，并保留其[许可证](../LICENSE.txt)与[版权声明](../COPYRIGHT.md)。
 
 ## Docker 安装
 
@@ -8,7 +8,7 @@
 
 ```yaml
 params:
-  version: caa0adc8fb0db8c22c22dd734e8ba3c5aab7ea06
+  version: 0251c030af58829c98771eb4434427f2b7f71fde
 
 hooks:
   after_code:
@@ -36,7 +36,7 @@ Pro 会创建自己的默认房间，并使用独立的数据库表、设置项�
 对比当前宿主提交与新宿主提交之间内置插件的差异：
 
 ```sh
-git -C /path/to/discourse diff caa0adc8fb0db8c22c22dd734e8ba3c5aab7ea06 NEW_HOST_COMMIT -- plugins/live
+git -C /path/to/discourse diff 0251c030af58829c98771eb4434427f2b7f71fde NEW_HOST_COMMIT -- plugins/live
 ```
 
 将变更移植到对应的 Live Pro 文件中，并将全局的 Ruby、Ember、存储键和路由标识符转换为 Pro 命名空间。上游迁移文件保留在内置插件中；仅当 Pro 自身的表结构需要变更时才编写 Pro 迁移。检查宿主变更是否影响前端 API、插件注册表以及媒体资源 gem，待测试通过这一新组合后再更新固定的版本哈希。

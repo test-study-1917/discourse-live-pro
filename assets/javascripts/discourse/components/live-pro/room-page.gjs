@@ -18,6 +18,7 @@ import DDropdownMenu from "discourse/ui-kit/d-dropdown-menu";
 import dAvatar from "discourse/ui-kit/helpers/d-avatar";
 import dConcatClass from "discourse/ui-kit/helpers/d-concat-class";
 import dIcon from "discourse/ui-kit/helpers/d-icon";
+import DSelect from "discourse/ui-kit/select/d-select";
 import { i18n } from "discourse-i18n";
 import {
   toggleFullscreen,
@@ -49,6 +50,7 @@ import LiveReactionOverlay from "./reaction-overlay.gjs";
 import LiveReactionPicker from "./reaction-picker.gjs";
 import LiveRingingTile from "./ringing-tile.gjs";
 import LiveRoomHeader from "./room-header.gjs";
+import LiveScreenViewer from "./screen-viewer.gjs";
 import LiveSpeakQueue from "./speak-queue.gjs";
 import LiveVideoTile from "./video-tile.gjs";
 
@@ -95,6 +97,7 @@ export default class LiveRoomPage extends Component {
   @service modal;
   @service routeHistory;
   @service router;
+  @service siteSettings;
   @service liveProRooms;
   @service liveProWebrtc;
 
@@ -108,6 +111,8 @@ export default class LiveRoomPage extends Component {
   @tracked chatClosing = false;
   @tracked layoutMode = LAYOUT_AUTO;
   @tracked spotlightParticipantId = null;
+  @tracked focusedShareId = null;
+  @tracked showChatWithShare = false;
 
   /**
    * What the stage renders. It trails the resolved values so followLayout can
@@ -284,6 +289,15 @@ export default class LiveRoomPage extends Component {
     );
   }
 
+  get focusedShare() {
+    if (!this.joined || this.focusedShareId === null) {
+      return null;
+    }
+    return this.remoteScreenSharers.find(
+      (participant) => participant.id === this.focusedShareId
+    );
+  }
+
   get featuredTile() {
     return (
       this.tiles.find((tile) => tile.spotlighted) ??
@@ -383,6 +397,26 @@ export default class LiveRoomPage extends Component {
     );
   }
 
+  get layoutOptions() {
+    return [
+      {
+        id: LAYOUT_AUTO,
+        name: i18n("live_pro.video.layout_auto"),
+        icon: "wand-magic-sparkles",
+      },
+      {
+        id: LAYOUT_PRESENTATION,
+        name: i18n("live_pro.video.layout_presentation"),
+        icon: "person-chalkboard",
+      },
+      {
+        id: LAYOUT_TILED,
+        name: i18n("live_pro.video.layout_tiled"),
+        icon: "table-cells",
+      },
+    ];
+  }
+
   get layoutIcon() {
     if (this.autoLayout) {
       return "wand-magic-sparkles";
@@ -427,7 +461,11 @@ export default class LiveRoomPage extends Component {
   }
 
   get chatVisible() {
-    return this.chatOpen && this.joined && this.chatAvailable;
+    return (
+      this.joined &&
+      this.chatAvailable &&
+      (this.chatOpen || (this.showChatWithShare && !!this.focusedShare))
+    );
   }
 
   get canOpenChat() {
@@ -438,35 +476,21 @@ export default class LiveRoomPage extends Component {
     return this.chatVisible || this.chatClosing;
   }
 
-  get transcriptAvailable() {
-    return this.liveProWebrtc.subtitlesAvailable;
-  }
-
-  get transcribing() {
-    return this.liveProWebrtc.isTranscribingRoom(this.room.id);
-  }
-
-  get transcriptToggleTitle() {
-    return this.transcribing
-      ? i18n("live_pro.transcript.stop")
-      : i18n("live_pro.transcript.start");
-  }
-
-  get transcriptDraftable() {
-    return (
-      this.liveProWebrtc.transcriptEntries.length > 0 &&
-      Number(this.liveProWebrtc.transcriptEntriesRoomId) === Number(this.room.id)
-    );
-  }
-
-  get transcriptDraftLabel() {
-    return this.transcribing
-      ? i18n("live_pro.transcript.stop_and_open")
-      : i18n("live_pro.transcript.draft_topic");
-  }
-
   get canDiagnoseConnection() {
     return this.liveProWebrtc.canDiagnoseConnection(this.room?.id);
+  }
+
+  @action
+  focusShare(participantId) {
+    this.focusedShareId = participantId;
+    this.showChatWithShare = true;
+    this.chatClosing = false;
+  }
+
+  @action
+  exitShare() {
+    this.focusedShareId = null;
+    this.showChatWithShare = false;
   }
 
   @action
@@ -483,6 +507,7 @@ export default class LiveRoomPage extends Component {
 
   @action
   setLayoutMode(layoutMode) {
+    this.exitShare();
     this.spotlightParticipantId = null;
     this.layoutMode = layoutMode;
   }
@@ -521,7 +546,11 @@ export default class LiveRoomPage extends Component {
   }
 
   @action
-  reconcileSpotlight() {
+  reconcileSelection() {
+    if (this.focusedShareId !== null && !this.focusedShare) {
+      this.exitShare();
+    }
+
     if (
       this.spotlightParticipantId &&
       !this.participants.some(
@@ -683,6 +712,7 @@ export default class LiveRoomPage extends Component {
         this.chatClosing = false;
       }, 500);
     }
+    this.showChatWithShare = false;
     this.chatOpen = open;
     this.router.transitionTo({ queryParams: { chat: open } });
   }
@@ -728,18 +758,6 @@ export default class LiveRoomPage extends Component {
   dockAndClose(closeMenu) {
     closeMenu?.();
     this.dockRoom();
-  }
-
-  @action
-  toggleTranscriptFromMenu(closeMenu) {
-    closeMenu?.();
-    this.liveProWebrtc.toggleTranscriptRecording(this.room.id);
-  }
-
-  @action
-  draftTranscriptTopic(closeMenu) {
-    closeMenu?.();
-    this.liveProWebrtc.openTranscriptDraft();
   }
 
   @action
@@ -834,12 +852,18 @@ export default class LiveRoomPage extends Component {
       class={{dConcatClass
         "live-pro-room-page"
         (if this.chatVisible "--chat-open")
+        (if this.focusedShare "--share-only")
         (if this.presentationLayout "--presentation")
         (if this.tiledLayout "--tiled")
       }}
       {{watchRoom this.liveProWebrtc this.room.id}}
       {{didInsert this.autoJoinIfRequested}}
-      {{didUpdate this.reconcileSpotlight this.participants}}
+      {{didUpdate
+        this.reconcileSelection
+        this.participants
+        this.joined
+        this.liveProWebrtc.remoteStreamsRevision
+      }}
       {{didUpdate
         this.followLayout
         this.resolvedLayout
@@ -881,7 +905,13 @@ export default class LiveRoomPage extends Component {
               </div>
             </div>
           {{/if}}
-          {{#if this.tiles.length}}
+          {{#if this.focusedShare}}
+            <LiveScreenViewer
+              @onExit={{this.exitShare}}
+              @participant={{this.focusedShare}}
+              @room={{this.room}}
+            />
+          {{else if this.tiles.length}}
             {{#if this.presentationLayout}}
               <div class="live-pro-room-page__presentation">
                 <div
@@ -894,6 +924,7 @@ export default class LiveRoomPage extends Component {
                     <LiveVideoTile
                       @animatesLayout={{true}}
                       @isSelf={{this.presentationTile.isSelf}}
+                      @onFocusShare={{this.focusShare}}
                       @onSpotlight={{this.toggleSpotlight}}
                       @participant={{this.presentationTile.participant}}
                       @room={{this.room}}
@@ -911,6 +942,7 @@ export default class LiveRoomPage extends Component {
                         <LiveVideoTile
                           @animatesLayout={{true}}
                           @isSelf={{tile.isSelf}}
+                          @onFocusShare={{this.focusShare}}
                           @onSpotlight={{this.toggleSpotlight}}
                           @participant={{tile.participant}}
                           @room={{this.room}}
@@ -947,6 +979,7 @@ export default class LiveRoomPage extends Component {
                     <LiveVideoTile
                       @animatesLayout={{true}}
                       @isSelf={{tile.isSelf}}
+                      @onFocusShare={{this.focusShare}}
                       @onSpotlight={{this.toggleSpotlight}}
                       @participant={{tile.participant}}
                       @room={{this.room}}
@@ -981,7 +1014,7 @@ export default class LiveRoomPage extends Component {
               {{i18n "live_pro.room_page.empty"}}
             </div>
           {{/if}}
-          {{#if this.audienceParticipants.length}}
+          {{#if (and (not this.focusedShare) this.audienceParticipants.length)}}
             <section
               aria-label={{i18n "live_pro.stage.audience"}}
               class="live-pro-room-page__audience"
@@ -1092,16 +1125,34 @@ export default class LiveRoomPage extends Component {
                       @item={{dropdown.item}}
                       @room={{this.room}}
                     />
-                    <dropdown.item>
-                      <DButton
-                        class="btn-transparent live-pro-room-page__layout-trigger"
-                        @action={{this.openLayoutMenu}}
-                        @forwardEvent={{true}}
-                        @icon={{this.layoutIcon}}
-                        @label="live_pro.room.layout"
-                        @suffixIcon="angle-right"
-                      />
-                    </dropdown.item>
+                    {{! TODO (select-kit-replacement-cleanup) }}
+                    {{#if this.siteSettings.enable_new_select_controls}}
+                      <dropdown.item>
+                        <DSelect
+                          class="live-pro-room-page__layout-select"
+                          @clearMode="never"
+                          @icon={{this.layoutIcon}}
+                          @iconField="icon"
+                          @menuItem={{true}}
+                          @onChange={{this.setLayoutMode}}
+                          @options={{this.layoutOptions}}
+                          @texts={{hash caption=(i18n "live_pro.room.layout")}}
+                          @value={{this.layoutMode}}
+                          @variant="static"
+                        />
+                      </dropdown.item>
+                    {{else}}
+                      <dropdown.item>
+                        <DButton
+                          class="btn-transparent live-pro-room-page__layout-trigger"
+                          @action={{this.openLayoutMenu}}
+                          @forwardEvent={{true}}
+                          @icon={{this.layoutIcon}}
+                          @label="live_pro.room.layout"
+                          @suffixIcon="angle-right"
+                        />
+                      </dropdown.item>
+                    {{/if}}
                     <dropdown.item>
                       <DButton
                         class="btn-transparent"
@@ -1110,7 +1161,7 @@ export default class LiveRoomPage extends Component {
                         @label="live_pro.room.widget_mode"
                       />
                     </dropdown.item>
-                    {{#if (and this.tiledLayout this.tiles.length)}}
+                    {{#if (and this.tiledLayout this.tiles.length (not this.focusedShare))}}
                       <dropdown.item>
                         <DButton
                           class="btn-transparent live-pro-room-page__fullscreen-trigger"
@@ -1132,39 +1183,6 @@ export default class LiveRoomPage extends Component {
                           @label="live_pro.invite.menu"
                         />
                       </dropdown.item>
-                    {{/if}}
-                    {{#if this.transcriptAvailable}}
-                      <dropdown.item>
-                        <DButton
-                          class={{dConcatClass
-                            "btn-transparent live-pro-room-page__transcript-toggle"
-                            (if this.transcribing "--recording")
-                          }}
-                          @action={{fn
-                            this.toggleTranscriptFromMenu
-                            roomMenu.close
-                          }}
-                          @icon={{if
-                            this.transcribing
-                            "stop"
-                            "closed-captioning"
-                          }}
-                          @translatedLabel={{this.transcriptToggleTitle}}
-                        />
-                      </dropdown.item>
-                      {{#if this.transcriptDraftable}}
-                        <dropdown.item>
-                          <DButton
-                            class="btn-transparent live-pro-room-page__transcript-draft"
-                            @action={{fn
-                              this.draftTranscriptTopic
-                              roomMenu.close
-                            }}
-                            @icon="far-file-lines"
-                            @translatedLabel={{this.transcriptDraftLabel}}
-                          />
-                        </dropdown.item>
-                      {{/if}}
                     {{/if}}
                     {{#if this.canDiagnoseConnection}}
                       <dropdown.item>

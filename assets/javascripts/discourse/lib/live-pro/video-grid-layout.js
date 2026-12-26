@@ -209,11 +209,11 @@ export const trackGridSize = modifier((element, [onResize]) => {
 // `onAspect` once metadata loads and again whenever it changes — e.g. a phone
 // rotating mid-call fires `resize`. Reports null on teardown so the consumer
 // can fall back to the default for an avatar tile.
-export const trackVideoAspect = modifier((element, [onAspect]) => {
+export const trackVideoAspect = modifier((element, [onAspect, participantId]) => {
   const report = () => {
     const { videoWidth, videoHeight } = element;
     if (videoWidth > 0 && videoHeight > 0) {
-      onAspect(videoWidth / videoHeight);
+      onAspect(videoWidth / videoHeight, participantId);
     }
   };
 
@@ -224,6 +224,6 @@ export const trackVideoAspect = modifier((element, [onAspect]) => {
   return () => {
     element.removeEventListener("loadedmetadata", report);
     element.removeEventListener("resize", report);
-    onAspect(null);
+    onAspect(null, participantId);
   };
 });

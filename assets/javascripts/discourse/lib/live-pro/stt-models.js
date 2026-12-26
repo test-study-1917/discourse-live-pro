@@ -70,11 +70,13 @@ export function setPreferredSttModel(model) {
 }
 
 export function sttModelLabel(model) {
-  return i18n(`live_pro.voice_settings.subtitles_models.${model}`);
+  return i18n(`live_pro.caption_settings.models.${model}`);
+}
+
+export function sttModelDescription(model) {
+  return i18n(`live_pro.caption_settings.model_descriptions.${model}`);
 }
 
 export function sttModelLanguages(model) {
-  return i18n(
-    `live_pro.voice_settings.subtitles_model_languages.${sttModelEngine(model)}`
-  );
+  return i18n(`live_pro.caption_settings.model_languages.${sttModelEngine(model)}`);
 }

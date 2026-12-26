@@ -21,7 +21,7 @@ Live Pro 是独立的语音和视频房间插件，可以和 Discourse 内置的
 - **降噪** — 可选基于 WebAssembly 的 DTLN 等背景噪声过滤引擎。参见[降噪](#降噪)。
 - **实时字幕** — 可选的收听端实时字幕，由基于 WebGPU 在本地运行的 Cohere 或 Parakeet 语音识别驱动。参见[实时字幕](#实时字幕)。
 - **舞台模式** — 音频舞台房间，版主和发言人位于舞台上，最多支持 200 名听众加入观众席。听众可以举手排队申请上台；版主可以批准申请（仅限本次会话的发言人）、邀请听众发言、暂停申请、拒绝并设置冷却时间，或对所有听众静音指定发言人；发言人也可随时退回观众席。参见[舞台房间](docs/stage-rooms.md)。
-- **视频与屏幕共享** — 可选功能，默认关闭。每个房间在 `/live-pro/r/<slug>` 都有独立完整页面并展示网格画面；开关摄像头或屏幕共享无需重新协商，且发送端仅向实际停留在视频页面的对端编码传输。各个房间可单独关闭此功能。参见[视频](#视频)。
+- **视频与屏幕共享** — 默认允许登录用户使用。每个房间在 `/live-pro/r/<slug>` 都有独立完整页面并展示网格画面；开关摄像头或屏幕共享无需重新协商，且发送端仅向实际停留在视频页面的对端编码传输。各个房间可单独关闭此功能。参见[视频](#视频)。
 - **带背景模糊的视频设置** — 每个房间的视频设置弹窗都包含实时预览、摄像头设备选择，以及基于 MediaPipe 的背景模糊和可调节强度滑块。参见[背景模糊](#背景模糊)。
 - **点对点文件传输** — 可选的 Mesh 房间内文件传输，默认单文件上限可配置（默认 100 MiB），提供显式接收确认、进度/取消控制以及仅另存为附件保存。默认禁用；文件不会上传到 Discourse 服务器，也不会进行病毒扫描。参见[文件传输](docs/file-transfers.md)。
 - **纯浏览器 WebRTC** — 通过 Discourse + MessageBus 进行信令交换；媒体流保持点对点传输，无需部署 SFU/MCU。
@@ -42,12 +42,16 @@ Live Pro 是独立的语音和视频房间插件，可以和 Discourse 内置的
 | `live_pro_enabled` | 总开关。 |
 | `live_pro_allowed_groups` | 允许访问实时房间的用户组（默认：所有人）。 |
 | `live_pro_create_room_allowed_groups` | 允许创建新房间的用户组（默认：管理员、版主、TL2 信任等级 2 级用户）。 |
+| `live_pro_direct_calls_allowed_groups` | 允许发起直接呼叫的用户组。默认留空，即关闭。 |
 | `live_pro_max_rooms_per_user` | 每位创建者可拥有的最大房间数（默认 `5`）。 |
 | `live_pro_participant_ttl_seconds` | Redis 在线状态 TTL，单位为秒（默认 `30`）。客户端心跳每 10 秒刷新一次。 |
-| `live_pro_video_allowed_groups` | 允许共享摄像头的用户组。留空将在全站关闭摄像头功能。 |
-| `live_pro_screen_share_allowed_groups` | 允许共享屏幕的用户组。留空将在全站关闭屏幕共享功能。 |
+| `live_pro_video_allowed_groups` | 允许共享摄像头的用户组（默认：登录用户）。留空将在全站关闭摄像头功能。 |
+| `live_pro_screen_share_allowed_groups` | 允许共享屏幕的用户组（默认：登录用户）。留空将在全站关闭屏幕共享功能。 |
+| `live_pro_local_recording_allowed_groups` | 允许在本机录制通话的用户组。默认留空，即关闭。 |
 | `live_pro_video_max_publishers` | 每个房间同时发布视频/屏幕共享的最大人数（默认 `8`）。 |
 | `live_pro_video_background_blur_enabled` | 是否允许用户模糊其摄像头背景（默认开启；需先开启视频功能）。 |
+| `live_pro_subtitles_enabled` | 允许成员在本机开启实时字幕（默认关闭，需要 WebGPU）。 |
+| `live_pro_stt_model_base_url` | 自建字幕模型镜像地址。留空时从 Hugging Face 下载。 |
 | `live_pro_stun_servers` | STUN 服务器地址（使用竖线 `\|` 分隔）。 |
 | `live_pro_turn_servers` | 用于 NAT 穿透的 TURN 服务器地址。 |
 | `live_pro_livekit_url` | 自建 LiveKit 服务器的 WebSocket URL（留空表示仅使用 P2P Mesh）。 |
@@ -55,6 +59,10 @@ Live Pro 是独立的语音和视频房间插件，可以和 Discourse 内置的
 | `live_pro_livekit_room_policy` | 指定哪些房间使用 LiveKit：`disabled`（默认）、`per_room` 或 `all_rooms`。 |
 
 ## 视频
+
+观看他人共享的屏幕时，将鼠标移到画面上，点击左上角的**只看投屏**。触屏上可直接点按。其他画面、听众席和侧边栏会收起；房间有聊天时，消息显示在投屏右侧，手机竖屏时显示在下方。
+
+使用 **− / +** 在 100%–400% 之间缩放，放大后用鼠标或手指拖动画面。**重置**恢复完整画面，**恢复布局**返回原来的房间布局。对方停止共享时会自动恢复。操作只影响自己的视图。
 
 当用户所属用户组被允许开启摄像头或屏幕共享（且房间自身的视频开关处于开启状态）时，`/live-pro/r/<slug>` 房间页面会在常规控制栏旁显示视频网格视图。音频加入依然保持侧边栏优先且行为不变；视频内容仅呈现在房间页面中。
 
@@ -117,6 +125,8 @@ Microphone → AudioContext → AudioWorkletNode (engine) → MediaStreamDestina
 预构建的资源随 [discourse_voice_assets](https://github.com/discourse/discourse_voice_assets) gem 以固定文件名发布，并通过带有 gem 版本号的路径（`public/javascripts/<gem version>/<engine>/`）对外提供服务，客户端从站点序列化器获取该路径 —— 带版本号的 URL 能够使不可变的 `/plugins/` 缓存失效，因此升级 gem 版本无需修改插件代码。该 gem 的构建脚本会从固定 commit 克隆各上游仓库（并在需要时应用补丁）；`spec/integrity/live_pro_assets_spec.rb` 会核对加载器引用的文件名与 gem 的 vendor 目录树是否一致。
 
 ## 实时字幕
+
+在通话栏点击字幕按钮开关字幕。点击旁边的箭头可选择字幕模型或开始转写。
 
 启用字幕后，浏览器用 WebGPU 在本地转录收到的远端语音，不会将音频传给转写服务。站点通过 `live_pro_subtitles_enabled` 开启该功能，Mesh 和 LiveKit 均可使用。
 

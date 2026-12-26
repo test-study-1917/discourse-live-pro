@@ -21,7 +21,7 @@ Live rooms appear in the sidebar and use peer-to-peer WebRTC by default. For lar
 - **Noise suppression** — optional DTLN-based background noise filtering via WebAssembly. See [Noise Suppression](#noise-suppression).
 - **Live subtitles** — optional viewer-side captions powered by Cohere or Parakeet speech recognition running locally via WebGPU. See [Live Subtitles](#live-subtitles).
 - **Stage mode** — audio-stage rooms where moderators and speakers appear on stage while up to 200 listeners join the audience. Listeners can raise their hand to queue for the stage, moderators can approve (as session-only speakers), invite listeners to speak, pause requests, dismiss with a cooldown, or mute speakers for everyone, and speakers can step back to the audience anytime. See [Stage rooms](docs/stage-rooms.md).
-- **Video and screen sharing** — optional, off by default. Each room gets a full page at `/live-pro/r/<slug>` with a tile grid; camera and screen share toggle without renegotiation, and senders only encode toward peers who are actually watching the page. Rooms can opt out individually. See [Video](#video).
+- **Video and screen sharing** — enabled by default for logged-in users. Each room gets a full page at `/live-pro/r/<slug>` with a tile grid; camera and screen share toggle without renegotiation, and senders only encode toward peers who are actually watching the page. Rooms can opt out individually. See [Video](#video).
 - **Video settings with background blur** — a per-room video settings modal with a live preview, camera device picker, and MediaPipe-powered background blur with an adjustable strength slider. See [Background Blur](#background-blur).
 - **User-to-user file transfers** — optional mesh-room transfers with a configurable per-file maximum (100 MiB by default), with explicit acceptance, progress/cancel controls, and attachment-only saving. Disabled by default; files are not uploaded to Discourse or scanned for viruses. See [File transfers](docs/file-transfers.md).
 - **Pure browser WebRTC** — signaling through Discourse + MessageBus; media stays peer-to-peer, no SFU/MCU required.
@@ -42,12 +42,16 @@ See the [installation guide](docs/live-pro-maintenance.md) for the `app.yml` sni
 | `live_pro_enabled`                    | Master switch.                                                                       |
 | `live_pro_allowed_groups`             | Groups that can access live rooms (default: everyone).                              |
 | `live_pro_create_room_allowed_groups` | Groups that can create new rooms (default: admins, moderators, TL2).                 |
+| `live_pro_direct_calls_allowed_groups` | Groups that can start direct calls (empty by default, disabled). |
 | `live_pro_max_rooms_per_user`         | Max rooms per creator (default 5).                                                   |
 | `live_pro_participant_ttl_seconds`    | Redis presence TTL in seconds (default 30). Client heartbeat refreshes every 10s.    |
-| `live_pro_video_allowed_groups`       | Groups that can share their camera. Empty turns cameras off site-wide.               |
-| `live_pro_screen_share_allowed_groups` | Groups that can share their screen. Empty turns screen sharing off site-wide.       |
+| `live_pro_video_allowed_groups`       | Groups that can share their camera (default: logged-in users). Empty turns cameras off site-wide.               |
+| `live_pro_screen_share_allowed_groups` | Groups that can share their screen (default: logged-in users). Empty turns screen sharing off site-wide.       |
+| `live_pro_local_recording_allowed_groups` | Groups that can record calls locally (empty by default, disabled). |
 | `live_pro_video_max_publishers`       | Max simultaneous video/screen publishers per room (default 8).                       |
 | `live_pro_video_background_blur_enabled` | Allow users to blur their camera background (default on; requires video).        |
+| `live_pro_subtitles_enabled` | Allow on-device captions (off by default, requires WebGPU). |
+| `live_pro_stt_model_base_url` | Optional model mirror. Leave blank to download from Hugging Face. |
 | `live_pro_stun_servers`               | STUN server addresses (pipe-separated).                                              |
 | `live_pro_turn_servers`               | TURN server addresses for NAT traversal.                                             |
 | `live_pro_livekit_url`                | WebSocket URL of a self-hosted LiveKit server (empty = mesh only).                   |
@@ -55,6 +59,10 @@ See the [installation guide](docs/live-pro-maintenance.md) for the `app.yml` sni
 | `live_pro_livekit_room_policy`        | Which rooms use LiveKit: `disabled` (default), `per_room`, or `all_rooms`.           |
 
 ## Video
+
+Hover over another person's shared screen and select **Focus screen** in the top left, or tap it on a touchscreen. The other tiles, audience and sidebar disappear. If the room has chat, it opens beside the screen or below it on a phone in portrait orientation.
+
+Use **− / +** to zoom from 100% to 400% and drag to pan. **Reset** fits the whole picture back into the frame. **Restore layout** returns to your previous layout, as does the end of the share. These controls only change your view.
 
 When a user's groups allow camera or screen sharing (and the room's own video toggle is on), the room view at `/live-pro/r/<slug>` shows a video grid alongside the usual controls. Audio joins stay sidebar-first and unchanged; video lives on the page.
 
@@ -117,6 +125,8 @@ All engines share one worklet runtime (`src/ns-worklet/runtime.js` in the discou
 Pre-built assets ship in the [discourse_voice_assets](https://github.com/discourse/discourse_voice_assets) gem under stable filenames, served from a gem-version-stamped path (`public/javascripts/<gem version>/<engine>/`) that the client learns from the site serializer — the versioned URL busts the immutable `/plugins/` caches, so a gem bump needs no plugin change. The gem's build scripts clone each upstream at a pinned commit (applying patches where needed); `spec/integrity/live_pro_assets_spec.rb` pins the filenames the loaders reference against the gem's vendor tree.
 
 ## Live Subtitles
+
+Toggle captions on the call bar. Use the adjacent arrow to choose a caption model or record a transcript.
 
 Opt-in, viewer-side captions: the user who enables subtitles transcribes the remote audio they already receive locally in the browser using either [parakeet.js](https://github.com/ysdede/parakeet.js) (Moondream's Parakeet Ultra or Redux, 25 European languages) or Cohere Transcribe 2 / 2 Nano (4-bit ONNX encoder on ORT WebGPU + native WGSL decoder adapted from [earshot](https://github.com/rjwittams/earshot), 14 global languages including Arabic, Chinese, Japanese, Korean, and Vietnamese) — no audio leaves the browser and nothing is required from the other participants, on either transport.
 

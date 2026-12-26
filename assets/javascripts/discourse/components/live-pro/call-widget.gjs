@@ -25,6 +25,7 @@ import LiveConnectionDiagnosticsModal from "../modal/live-pro-connection-diagnos
 import LiveInviteUsersModal from "../modal/live-pro-invite-users.gjs";
 import LiveRoomInfoModal from "../modal/live-pro-room-info.gjs";
 import LiveCallControls from "./call-controls.gjs";
+import LiveCaptionOverlay from "./caption-overlay.gjs";
 import LiveLocalRecordingMenuItem from "./local-recording-menu-item.gjs";
 import LiveReactionOverlay from "./reaction-overlay.gjs";
 import LiveRecordingBadge from "./recording-badge.gjs";
@@ -777,6 +778,11 @@ export default class LiveCallWidget extends Component {
             {{/if}}
           </div>
 
+          <LiveCaptionOverlay
+            @compact={{true}}
+            @maxLines={{2}}
+            @room={{this.room}}
+          />
           <LiveReactionOverlay @room={{this.room}} />
         {{/unless}}
 
