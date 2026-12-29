@@ -2,6 +2,8 @@ zh_CN:
   js:
     live_pro:
       chat:
+        hide_call: "收起通话界面"
+        show_call: "展开通话界面"
         export: "导出聊天记录（CSV）"
         open_in_chat: "在聊天中打开"
         back_to_live_pro_room: "返回语音房"

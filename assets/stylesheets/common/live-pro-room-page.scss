@@ -1042,6 +1042,10 @@ body.has-sidebar-page #main-outlet-wrapper:has(.live-pro-room-header) {
 // the page (above the docked call widget). Keep in sync with the close-button
 // breakpoint in live-pro-chat.scss.
 @media (width <= 1000px) {
+  .live-pro-room-page:not(.--has-share) .live-pro-chat__toggle-call {
+    display: none;
+  }
+
   .live-pro-room-page .chat-side-panel {
     position: fixed;
     inset-block: var(--main-outlet-offset, 4em) 0;
@@ -1144,6 +1148,19 @@ body.has-sidebar-page #main-outlet-wrapper:has(.live-pro-room-header) {
         display: none;
       }
     }
+  }
+}
+
+.live-pro-room-page.--chat-only {
+  .live-pro-room-page__main {
+    display: none;
+  }
+
+  .chat-side-panel {
+    grid-area: 1 / 1 / -1 / -1;
+    width: auto;
+    border: 0;
+    animation: none;
   }
 }
 

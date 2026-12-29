@@ -222,6 +222,20 @@ export default class LiveChatPanel extends Component {
           {{/if}}
           <navbar.Title @icon="comment" @title={{i18n "live_pro.chat.title"}} />
           <navbar.Actions>
+            {{#if @onToggleCallView}}
+              {{#let
+                (if @callCollapsed "live_pro.chat.show_call" "live_pro.chat.hide_call")
+                as |label|
+              }}
+                <DButton
+                  class="btn-transparent live-pro-chat__toggle-call"
+                  @action={{@onToggleCallView}}
+                  @ariaLabel={{label}}
+                  @icon={{if @callCollapsed "chevron-down" "chevron-up"}}
+                  @title={{label}}
+                />
+              {{/let}}
+            {{/if}}
             {{#if this.canOpenInChat}}
               <DButton
                 class="btn-transparent live-pro-chat__open-in-chat"

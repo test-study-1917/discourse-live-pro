@@ -109,6 +109,7 @@ export default class LiveRoomPage extends Component {
   // Stage rooms mirror a workshop: chat panel open, presenter featured.
   @tracked chatOpen = !!this.args.openChat || this.#isStageRoom;
   @tracked chatClosing = false;
+  @tracked callCollapsed = false;
   @tracked layoutMode = LAYOUT_AUTO;
   @tracked spotlightParticipantId = null;
   @tracked focusedShareId = null;
@@ -479,7 +480,9 @@ export default class LiveRoomPage extends Component {
     return (
       this.joined &&
       this.chatAvailable &&
-      (this.chatOpen || (this.showChatWithShare && !!this.focusedShare))
+      (this.chatOpen ||
+        this.callCollapsed ||
+        (this.showChatWithShare && !!this.focusedShare))
     );
   }
 
@@ -562,6 +565,10 @@ export default class LiveRoomPage extends Component {
 
   @action
   reconcileSelection() {
+    if (!this.joined) {
+      this.callCollapsed = false;
+    }
+
     const sharing = new Set(
       this.viewableShares.map((participant) => participant.id)
     );
@@ -713,6 +720,11 @@ export default class LiveRoomPage extends Component {
   }
 
   @action
+  toggleCallView() {
+    this.callCollapsed = !this.callCollapsed;
+  }
+
+  @action
   openChat() {
     this.setChatOpen(true);
   }
@@ -736,6 +748,7 @@ export default class LiveRoomPage extends Component {
         this.chatClosing = false;
       }, 500);
     }
+    this.callCollapsed = false;
     this.showChatWithShare = false;
     this.chatOpen = open;
     this.router.transitionTo({ queryParams: { chat: open } });
@@ -876,6 +889,7 @@ export default class LiveRoomPage extends Component {
       class={{dConcatClass
         "live-pro-room-page"
         (if this.chatVisible "--chat-open")
+        (if (and this.chatVisible this.callCollapsed) "--chat-only")
         (if this.focusedShare "--share-only")
         (if this.viewableShares.length "--has-share")
         (if this.presentationLayout "--presentation")
@@ -1272,7 +1286,12 @@ export default class LiveRoomPage extends Component {
           }}
           {{on "animationend" this.chatAnimationEnded}}
         >
-          <LiveChatPanel @onClose={{this.closeChat}} @room={{this.room}} />
+          <LiveChatPanel
+            @callCollapsed={{this.callCollapsed}}
+            @onClose={{this.closeChat}}
+            @onToggleCallView={{this.toggleCallView}}
+            @room={{this.room}}
+          />
         </aside>
       {{/if}}
 
