@@ -453,6 +453,10 @@ export default {
               return "#";
             }
 
+            get title() {
+              return this.text;
+            }
+
             get text() {
               return i18n("live_pro.stage.more_listeners", {
                 count: this.count,

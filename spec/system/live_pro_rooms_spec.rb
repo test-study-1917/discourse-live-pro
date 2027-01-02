@@ -336,6 +336,20 @@ describe "Live rooms" do
         )
       end
 
+      it "renders the room and sidebar summary with more than five listeners" do
+        6.times { LivePro::ParticipantTracker.add(stage_room.id, Fabricate(:user).id) }
+        sign_in(other_user)
+
+        visit("/live-pro/r/#{stage_room.slug}")
+
+        expect(page).to have_css(".live-pro-room-header", text: stage_room.name)
+        expect(live_pro_sidebar).to have_room_link(stage_room.id)
+        expect(page).to have_css(
+          "[data-link-name='live-pro-listener-count-#{stage_room.id}']",
+          text: I18n.t("js.live_pro.stage.more_listeners", count: 1),
+        )
+      end
+
       it "lets a joined moderator publish camera video while a listener gets no capture buttons" do
         using_session(:moderator) do
           sign_in(user)
